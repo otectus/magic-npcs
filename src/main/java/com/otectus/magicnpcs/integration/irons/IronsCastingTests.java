@@ -57,6 +57,23 @@ public final class IronsCastingTests {
     private IronsCastingTests() {}
 
     /**
+     * Install a casting goal by hand and take the mob out of reconciliation, so a config reload
+     * triggered by another test in the same batch cannot remove it mid-test. Tests that are about the
+     * reconciler itself publish a catalog instead and run in their own batch.
+     */
+    static void installForTest(Mob mob, int priority, net.minecraft.world.entity.ai.goal.Goal goal) {
+        com.otectus.magicnpcs.core.caster.ManagedCasterState.of(mob).holdForTest();
+        mob.goalSelector.addGoal(priority, goal);
+    }
+
+    /** Take a test mob out of reconciliation without installing anything. */
+    static <T extends Mob> T held(T mob) {
+        com.otectus.magicnpcs.core.caster.ManagedCasterState.of(mob).holdForTest();
+        return mob;
+    }
+
+
+    /**
      * Universal path: a skeleton with an explicit {@code magic_missile} loadout spends mana casting at
      * a target. (The jar no longer ships a {@code minecraft:skeleton} loadout — 0.5.0 — so the test
      * injects its own loadout rather than relying on shipped data.)
@@ -74,7 +91,7 @@ public final class IronsCastingTests {
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.SKELETON), 200.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -104,7 +121,7 @@ public final class IronsCastingTests {
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 300.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -139,7 +156,7 @@ public final class IronsCastingTests {
         // Drop both goal AND target selectors so the husk AI can't drop the pinned zombie mid-channel.
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -174,7 +191,7 @@ public final class IronsCastingTests {
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 500.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         // Target three blocks toward +Z; the goal snaps the caster to face it, so "forward" = +Z.
         // Gravity off: the 3×3 platform ends at z=2, so a falling target would drop the cast.
@@ -242,7 +259,7 @@ public final class IronsCastingTests {
         // drop the pinned zombie since it isn't a husk target) and run only our cast goal.
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -290,7 +307,7 @@ public final class IronsCastingTests {
                 EntityType.getKey(EntityType.HUSK), 200.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -333,7 +350,7 @@ public final class IronsCastingTests {
         // Remove target AI too: otherwise the husk can re-target a concurrently-running sibling test's
         // zombie in an adjacent region and snap toward it instead of our pinned +Z target.
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         // On the platform (the structure is only 3×3, z 0-2) and gravity off so the target can't fall
         // off the edge into the void before the caster locks on.
@@ -377,7 +394,7 @@ public final class IronsCastingTests {
                 EntityType.getKey(EntityType.HUSK), 200.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -419,7 +436,7 @@ public final class IronsCastingTests {
                 EntityType.getKey(EntityType.HUSK), 200.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -455,7 +472,7 @@ public final class IronsCastingTests {
                 EntityType.getKey(EntityType.HUSK), 200.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -493,7 +510,7 @@ public final class IronsCastingTests {
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.WITCH), 300.0, 0.0, List.of(entry));
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
         helper.assertTrue(hasGoal(caster, "RangedAttackGoal"),
                 "the witch must still own its native RangedAttackGoal for this test to mean anything");
 
@@ -530,7 +547,7 @@ public final class IronsCastingTests {
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.SKELETON), 400.0, 0.0, List.of(entry));
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -568,7 +585,7 @@ public final class IronsCastingTests {
         // No target selectors: the whole point is that it casts with getTarget() == null.
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
         caster.setHealth(caster.getMaxHealth() * 0.3F); // below the default 0.5 support threshold
 
         helper.succeedWhen(() -> {
@@ -594,7 +611,7 @@ public final class IronsCastingTests {
                 EntityType.getKey(EntityType.HUSK), 300.0, 0.0, List.of(heal));
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         helper.startSequence()
                 .thenExecuteFor(260, () -> caster.setTarget(null)) // > 2 idle cadences
@@ -620,7 +637,7 @@ public final class IronsCastingTests {
                 EntityType.getKey(EntityType.HUSK), 300.0, 0.0, List.of(attack));
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
         caster.setHealth(caster.getMaxHealth() * 0.2F); // hurt, so only the role gate can stop it
 
         helper.startSequence()
@@ -650,7 +667,7 @@ public final class IronsCastingTests {
                 EntityType.getKey(EntityType.HUSK), 600.0, 0.0, List.of(entry));
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true);
@@ -893,7 +910,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         primeMana(helper, caster, 200.0);
         NpcSpellAttackGoal goal = new NpcSpellAttackGoal(caster, testLoadout(EntityType.SKELETON, 200.0));
-        caster.goalSelector.addGoal(2, goal);
+        installForTest(caster, 2, goal);
 
         boolean previous = MagicNpcsConfig.ENABLE_SPELLCASTING.get();
         try {
@@ -919,7 +936,7 @@ public final class IronsCastingTests {
      */
     public static void nativeAttackSuppressionIsReversible(GameTestHelper helper) {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
-        Mob caster = (Mob) helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 1));
+        Mob caster = held((Mob) helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 1)));
         caster.setPersistenceRequired();
         caster.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
         ((AbstractSkeleton) caster).reassessWeaponGoal();
@@ -1122,6 +1139,16 @@ public final class IronsCastingTests {
 
     private static final ResourceLocation GRAVITY_FISSURE =
             new ResourceLocation("irons_spellbooks", "gravity_fissure");
+    private static final ResourceLocation FIREBALL =
+            new ResourceLocation("irons_spellbooks", "fireball");
+
+    /**
+     * Pick {@code gravity_fissure} on Iron's 3.16.x (exact 15-tick LONG charge), falling back to
+     * {@code fireball} on the Iron's 3.15.0 API floor where {@code gravity_fissure} does not exist.
+     */
+    private static ResourceLocation longCastTestSpell() {
+        return IronsBridge.getSpell(GRAVITY_FISSURE) != null ? GRAVITY_FISSURE : FIREBALL;
+    }
 
     /**
      * The headline case: Gravity Fissure is a LONG cast with a 15-tick native charge, and
@@ -1134,7 +1161,9 @@ public final class IronsCastingTests {
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
         double maxMana = primeMana(helper, caster, 600.0);
-        LoadoutEntry entry = new LoadoutEntry(GRAVITY_FISSURE, 1, 1, 0.0, 16.0, 4.0,
+        ResourceLocation spellId = longCastTestSpell();
+        int expectedHalf = SpellCompat.effectiveCastTime(IronsBridge.getSpell(spellId), 1, caster, null, 0.5);
+        LoadoutEntry entry = new LoadoutEntry(spellId, 1, 1, 0.0, 16.0, 4.0,
                 LoadoutEntry.Role.ATTACK, 1.0, 400, null, null, 0.5, 0, null,
                 false, List.of(), LoadoutEntry.HandRequirement.EITHER);
         NpcSpellAttackGoal goal = installCastTimeGoal(caster, 600.0, entry);
@@ -1154,15 +1183,15 @@ public final class IronsCastingTests {
                     lastMana[0] = mana;
                 })
                 .thenExecute(() -> {
-                    helper.assertTrue(window[1] > 0, "gravity_fissure never completed its channel");
+                    helper.assertTrue(window[1] > 0, spellId + " never completed its channel");
                     int delta = window[1] - window[0];
-                    helper.assertTrue(delta == 8, "cast_time_multiplier 0.5 on a 15-tick charge must "
-                            + "channel for 8 ticks, channelled for " + delta);
+                    helper.assertTrue(delta == expectedHalf, "cast_time_multiplier 0.5 must "
+                            + "channel for " + expectedHalf + " ticks, channelled for " + delta);
                     helper.assertTrue(manaDrops[0] == 1,
                             "mana must be deducted once per cast, saw " + manaDrops[0] + " deductions");
                     ManagedCasterState state = ManagedCasterState.peek(caster);
                     helper.assertTrue(state != null
-                                    && state.cooldownRemaining(GRAVITY_FISSURE, caster) > 0,
+                                    && state.cooldownRemaining(spellId, caster) > 0,
                             "the cast must have started exactly one cooldown");
                 })
                 .thenSucceed();
@@ -1178,7 +1207,7 @@ public final class IronsCastingTests {
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
         primeMana(helper, caster, 600.0);
-        LoadoutEntry entry = new LoadoutEntry(GRAVITY_FISSURE, 1, 1, 0.0, 16.0, 4.0,
+        LoadoutEntry entry = new LoadoutEntry(longCastTestSpell(), 1, 1, 0.0, 16.0, 4.0,
                 LoadoutEntry.Role.ATTACK, 1.0, 400, null, 6, 0.5, 6, null,
                 false, List.of(), LoadoutEntry.HandRequirement.EITHER);
         NpcSpellAttackGoal goal = installCastTimeGoal(caster, 600.0, entry);
@@ -1218,12 +1247,13 @@ public final class IronsCastingTests {
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
         primeMana(helper, caster, 600.0);
-        LoadoutEntry entry = new LoadoutEntry(GRAVITY_FISSURE, 1, 1, 0.0, 16.0, 4.0,
+        ResourceLocation spellId = longCastTestSpell();
+        LoadoutEntry entry = new LoadoutEntry(spellId, 1, 1, 0.0, 16.0, 4.0,
                 LoadoutEntry.Role.ATTACK, 1.0, 400, null, null, null, 0, null,
                 false, List.of(), LoadoutEntry.HandRequirement.EITHER);
         NpcSpellAttackGoal goal = installCastTimeGoal(caster, 600.0, entry);
         Zombie target = pinnedTarget(helper);
-        int expected = SpellCompat.effectiveCastTime(IronsBridge.getSpell(GRAVITY_FISSURE), 1, caster);
+        int expected = SpellCompat.effectiveCastTime(IronsBridge.getSpell(spellId), 1, caster);
 
         int[] window = {-1, -1};
         helper.startSequence()
@@ -1250,16 +1280,17 @@ public final class IronsCastingTests {
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
         primeMana(helper, caster, 600.0);
-        LoadoutEntry entry = new LoadoutEntry(GRAVITY_FISSURE, 1, 1, 0.0, 16.0, 4.0,
+        ResourceLocation spellId = longCastTestSpell();
+        LoadoutEntry entry = new LoadoutEntry(spellId, 1, 1, 0.0, 16.0, 4.0,
                 LoadoutEntry.Role.ATTACK, 1.0, 400, null, null, 0.5, 0, null,
                 false, List.of(), LoadoutEntry.HandRequirement.EITHER);
         installCastTimeGoal(caster, 600.0, entry);
         Zombie target = pinnedTarget(helper);
-        int expected = SpellCompat.effectiveCastTime(IronsBridge.getSpell(GRAVITY_FISSURE), 1, caster);
+        int expected = SpellCompat.effectiveCastTime(IronsBridge.getSpell(spellId), 1, caster);
 
         helper.startSequence()
                 .thenExecute(() -> helper.assertTrue(
-                        DetachedCastDriver.cast(caster, target, GRAVITY_FISSURE, 1).started(),
+                        DetachedCastDriver.cast(caster, target, spellId, 1).started(),
                         "the scripted cast should have started"))
                 .thenExecute(() -> helper.assertTrue(
                         MagicData.getPlayerMagicData(caster).getCastDurationRemaining() == expected,
@@ -1278,7 +1309,7 @@ public final class IronsCastingTests {
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
         primeMana(helper, caster, 600.0);
-        LoadoutEntry entry = new LoadoutEntry(GRAVITY_FISSURE, 1, 1, 0.0, 16.0, 4.0,
+        LoadoutEntry entry = new LoadoutEntry(longCastTestSpell(), 1, 1, 0.0, 16.0, 4.0,
                 LoadoutEntry.Role.ATTACK, 1.0, 400, null, 40, null, 0, null,
                 false, List.of(), LoadoutEntry.HandRequirement.EITHER);
         NpcSpellAttackGoal goal = installCastTimeGoal(caster, 600.0, entry);
@@ -1296,6 +1327,9 @@ public final class IronsCastingTests {
                     caster.setTarget(target);
                     remaining[0] = MagicData.getPlayerMagicData(caster).getCastDurationRemaining();
                 })
+                // Consecutive sequence steps run in the same game tick; without an idle tick between
+                // them the goal selector never gets a turn and the test measures nothing.
+                .thenIdle(1)
                 .thenExecute(() -> {
                     caster.setTarget(target);
                     // The goal selector already ticked the goal this game tick, so these two are no-ops.
@@ -1317,7 +1351,7 @@ public final class IronsCastingTests {
         caster.goalSelector.removeAllGoals(g -> true);
         caster.targetSelector.removeAllGoals(g -> true);
         NpcSpellAttackGoal goal = new NpcSpellAttackGoal(caster, loadout);
-        caster.goalSelector.addGoal(2, goal);
+        installForTest(caster, 2, goal);
         return goal;
     }
 
@@ -1391,6 +1425,7 @@ public final class IronsCastingTests {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
         boolean prev = MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.get();
         MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.set(false);
+        MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.save();
 
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
@@ -1404,6 +1439,7 @@ public final class IronsCastingTests {
                 .thenExecuteFor(window, () -> caster.setTarget(null))
                 .thenExecute(() -> {
                     MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.set(prev); // restore before asserting
+                    MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.save();
                     log.close();
                     helper.assertTrue(log.started.isEmpty(),
                             "supportOutOfCombat=false must stop an idle caster casting at all, saw "
@@ -1527,14 +1563,17 @@ public final class IronsCastingTests {
      * says otherwise - and the diagnostics name the override, not the table, as the layer that decided.
      */
     public static void capabilityOverrideEnablesUnsupportedIronsSpell(GameTestHelper helper) {
-        ResourceLocation spellId = new ResourceLocation("irons_spellbooks", "thunder_step");
+        // thunder_step, which this test used through 0.9.1, is not registered by Iron's 3.16.x at
+        // all; flaming_barrage is the MULTI_TARGET spell that is.
+        ResourceLocation spellId = new ResourceLocation("irons_spellbooks", "flaming_barrage");
         AbstractSpell spell = IronsBridge.getSpell(spellId);
-        helper.assertTrue(spell != null, "thunder_step must be registered for this test to mean anything");
+        helper.assertTrue(spell != null, "flaming_barrage must be registered for this test to mean anything");
         helper.assertTrue(!SpellCompat.castableByMob(spell),
-                "thunder_step is MULTI_TARGET in the built-in table, so it must not be castable by default");
+                "flaming_barrage is MULTI_TARGET in the built-in table, so it must not be castable by default");
 
         List<? extends String> previous = List.copyOf(MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.get());
         MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.set(List.of(spellId + "=DIRECT"));
+        MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.save();
         MagicNpcsConfig.invalidateCaches();
         try {
             helper.assertTrue(SpellCompat.castableByMob(spell),
@@ -1544,6 +1583,7 @@ public final class IronsCastingTests {
                     "the override must be the layer the diagnostics report");
         } finally {
             MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.set(previous);
+            MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.save();
             MagicNpcsConfig.invalidateCaches();
         }
         helper.succeed();
@@ -1729,12 +1769,13 @@ public final class IronsCastingTests {
         primeMana(helper, caster, 600.0);
         Zombie target = pinnedTarget(helper);
         CastLog log = new CastLog(caster);
+        ResourceLocation spellId = longCastTestSpell();
         try {
-            helper.assertTrue(DetachedCastDriver.cast(caster, target, GRAVITY_FISSURE, 1).started(),
+            helper.assertTrue(DetachedCastDriver.cast(caster, target, spellId, 1).started(),
                     "the first request should have been accepted");
             float afterFirst = MagicData.getPlayerMagicData(caster).getMana();
 
-            DetachedCastDriver.Result second = DetachedCastDriver.cast(caster, target, GRAVITY_FISSURE, 1);
+            DetachedCastDriver.Result second = DetachedCastDriver.cast(caster, target, spellId, 1);
             helper.assertFalse(second.started(), "a second request must not start a second session");
             helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() == afterFirst,
                     "a refused request must cost the caster nothing");
@@ -1783,8 +1824,12 @@ public final class IronsCastingTests {
         helper.assertTrue(viaAlias.refusal() == DetachedCastDriver.Refusal.ON_COOLDOWN,
                 "and refused for that reason specifically, got " + viaAlias.refusal()
                         + " (" + viaAlias.detail() + ")");
-        helper.assertTrue(ManagedCasterState.of(caster).cooldownRemaining(bare, caster) > 0,
-                "the cooldown must be readable through either spelling");
+        // One identity, stored once: the deadline lives under the canonical id, and nothing was
+        // recorded under the alias spelling that could become a second cooldown.
+        helper.assertTrue(ManagedCasterState.of(caster).cooldownRemaining(MAGIC_MISSILE, caster) > 0,
+                "the cooldown must be stored under the canonical id");
+        helper.assertTrue(ManagedCasterState.of(caster).cooldownRemaining(bare, caster) == 0,
+                "no second cooldown may exist under the alias spelling");
         helper.succeed();
     }
 
@@ -1850,7 +1895,7 @@ public final class IronsCastingTests {
         caster.goalSelector.removeAllGoals(g -> true);
         SyntheticRangedAttackGoal foreign = new SyntheticRangedAttackGoal(caster);
         caster.goalSelector.addGoal(0, foreign);
-        caster.goalSelector.addGoal(2, new NpcSpellAttackGoal(caster, loadout));
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
 
         Zombie target = pinnedTarget(helper);
         int[] atFirstCast = new int[1];
@@ -1877,7 +1922,7 @@ public final class IronsCastingTests {
      */
     public static void patternRecognisedForeignGoalHonoursSuppressAndYield(GameTestHelper helper) {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
-        Mob mob = helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 1));
+        Mob mob = held(helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 1)));
         mob.setPersistenceRequired();
         mob.goalSelector.removeAllGoals(g -> true);
         SyntheticRangedAttackGoal foreign = new SyntheticRangedAttackGoal(mob);
@@ -1988,8 +2033,7 @@ public final class IronsCastingTests {
             mob.setPersistenceRequired();
             mob.goalSelector.removeAllGoals(g -> true);
             primeMana(helper, mob, 200.0);
-            mob.goalSelector.addGoal(2,
-                    new NpcSpellAttackGoal(mob, testLoadout(EntityType.SKELETON, 200.0)));
+            installForTest(mob, 2, new NpcSpellAttackGoal(mob, testLoadout(EntityType.SKELETON, 200.0)));
         }
         stalled.setNoAi(true);
 

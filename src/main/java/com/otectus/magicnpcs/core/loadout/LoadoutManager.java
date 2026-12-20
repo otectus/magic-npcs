@@ -8,9 +8,13 @@ import com.google.gson.JsonParser;
 import com.otectus.magicnpcs.MagicNpcs;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.LoadoutData;
+import com.otectus.magicnpcs.core.assignment.ActorPolicy;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.assignment.StableSampler;
 import com.otectus.magicnpcs.core.util.Weights;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
@@ -131,14 +135,13 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
 
     private static LoadoutResolution resolve(Mob mob, boolean persist) {
         ResourceLocation type = EntityType.getKey(mob.getType());
-        List<SpellcasterLoadout> candidates = catalog.activeByType().get(type);
-        if (candidates == null || candidates.isEmpty()) {
-            return LoadoutResolution.none(catalog.suppressedTypes().contains(type)
-                    ? LoadoutResolution.Status.ALL_LOADOUTS_DISABLED
-                    : LoadoutResolution.Status.NO_LOADOUT);
-        }
-        // Config-level kill switches, applied here so every consumer (goal injection, the mana tick,
-        // the diagnostic commands) inherits them rather than each re-implementing the gate (B4).
+        List<SpellcasterLoadout> rawCandidates = catalog.activeByType().get(type);
+        List<SpellcasterLoadout> candidates = rawCandidates == null ? List.of() : rawCandidates;
+
+        // Hard config-level kill switches run BEFORE checking whether any loadout file exists (A01):
+        // an empty candidate list must NOT bypass disabledEntityTypes or compat.<ns> = false, or
+        // downstream callers (schools, resident roles) would think no exclusion applies and attach
+        // magic to a quarantined namespace (e.g. MCA when compat.mca = false).
         if (MagicNpcsConfig.isEntityTypeDisabled(type)) {
             return LoadoutResolution.failed(LoadoutResolution.Status.TYPE_DISABLED_BY_CONFIG, candidates, null);
         }
@@ -149,10 +152,20 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
                     : "the owning mod is not installed";
             return LoadoutResolution.failed(LoadoutResolution.Status.COMPAT_TOGGLE_OFF, candidates, detail);
         }
+        if (candidates.isEmpty()) {
+            return LoadoutResolution.none(catalog.suppressedTypes().contains(type)
+                    ? LoadoutResolution.Status.ALL_LOADOUTS_DISABLED
+                    : LoadoutResolution.Status.NO_LOADOUT);
+        }
 
-        ResourceLocation profession = mob instanceof Villager villager
-                ? BuiltInRegistries.VILLAGER_PROFESSION.getKey(villager.getVillagerData().getProfession())
-                : null;
+        ResourceLocation profession;
+        if (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+            profession = HostPolicyHooks.mca().map(h -> h.professionId(mob)).orElse(null);
+        } else {
+            profession = mob instanceof Villager villager
+                    ? BuiltInRegistries.VILLAGER_PROFESSION.getKey(villager.getVillagerData().getProfession())
+                    : null;
+        }
 
         // Profession-specific loadouts take precedence; whichever bucket matches is the pool.
         List<SpellcasterLoadout> pool = new ArrayList<>();
@@ -164,8 +177,14 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
             }
         }
         if (pool.isEmpty()) {
+            boolean allowUnscopedMca = !"mca".equals(type.getNamespace())
+                    || MagicNpcsConfig.mcaAllowUnscopedLoadouts();
             for (SpellcasterLoadout l : candidates) {
                 if (l.profession() == null) {
+                    if (!allowUnscopedMca && !hasPositiveRoleScope(l)) {
+                        reportUnscopedMcaLoadout(l);
+                        continue;
+                    }
                     pool.add(l);
                 }
             }
@@ -219,7 +238,7 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
                 if (!persist) {
                     return LoadoutResolution.failed(LoadoutResolution.Status.POOL_UNRESOLVED, passing, null);
                 }
-                chosen = weightedPick(passing, mob.getRandom());
+                chosen = weightedPickDeterministic(passing, mob, type, profession);
                 if (chosen.source() != null) {
                     LoadoutData.setSource(mob, chosen.source());
                 }
@@ -247,7 +266,11 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
             if (!persist) {
                 return LoadoutResolution.failed(LoadoutResolution.Status.CASTER_CHANCE_UNROLLED, pool, null);
             }
-            rolled = mob.getRandom().nextDouble() < chance;
+            long worldSeed = (mob.level() instanceof ServerLevel sl) ? sl.getSeed() : 0L;
+            long actorSeed = StableSampler.initialActorSeed(mob.getUUID(), worldSeed);
+            double draw = StableSampler.uniformDraw(actorSeed, chosen.source(), chosen.profession(),
+                    StableSampler.PURPOSE_ELIGIBILITY);
+            rolled = draw < chance;
             LoadoutData.setCasterRoll(mob, rolled);
         }
         if (!rolled) {
@@ -257,24 +280,76 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
         return LoadoutResolution.of(chosen, pool);
     }
 
-    private static SpellcasterLoadout weightedPick(List<SpellcasterLoadout> pool, RandomSource random) {
+    /** Resource IDs of unscoped MCA loadouts already warned about in the current catalog generation. */
+    private static final Set<ResourceLocation> UNSCOPED_MCA_WARNED =
+            java.util.Collections.synchronizedSet(new HashSet<>());
+
+    /** §4 & §11: true if an explicit MCA loadout is scoped by profession or a positive role predicate. */
+    public static boolean isScopedForMca(SpellcasterLoadout loadout) {
+        return loadout != null && (loadout.profession() != null || hasPositiveRoleScope(loadout));
+    }
+
+    private static boolean hasPositiveRoleScope(SpellcasterLoadout loadout) {
+        return loadout.conditions() != null && loadout.conditions().hasPositiveRoleScope();
+    }
+
+    private static void reportUnscopedMcaLoadout(SpellcasterLoadout loadout) {
+        ResourceLocation src = loadout.source();
+        if (src != null && UNSCOPED_MCA_WARNED.add(src)) {
+            MagicNpcs.LOGGER.warn("Spellcaster loadout {} targets MCA entity {} without a profession or "
+                            + "positive magicnpcs:role/* npc_traits predicate; it is suppressed while "
+                            + "mca.allowUnscopedLoadouts = false in config/magicnpcs-common.toml.",
+                    src, loadout.entityType());
+        }
+    }
+
+    /**
+     * Pure pre-candidate gate for unit tests and policy checks (A01): returns a failing
+     * {@link LoadoutResolution} when the entity type is disabled or its compat toggle is off,
+     * regardless of whether any loadout files exist for that type.
+     */
+    public static LoadoutResolution checkHardTypeGate(ResourceLocation type, boolean typeDisabled,
+                                                      boolean compatEnabled, boolean ownerModLoaded) {
+        if (typeDisabled) {
+            return LoadoutResolution.failed(LoadoutResolution.Status.TYPE_DISABLED_BY_CONFIG, List.of(), null);
+        }
+        if (!compatEnabled) {
+            String detail = ownerModLoaded
+                    ? "the mod is installed — set compat." + type.getNamespace()
+                      + " = true in config/magicnpcs-common.toml"
+                    : "the owning mod is not installed";
+            return LoadoutResolution.failed(LoadoutResolution.Status.COMPAT_TOGGLE_OFF, List.of(), detail);
+        }
+        return null;
+    }
+
+    private static SpellcasterLoadout weightedPickDeterministic(List<SpellcasterLoadout> pool, Mob mob,
+                                                                ResourceLocation type, ResourceLocation profession) {
+        // §7 & A03: sort ties by full resource ID and draw from private StableSampler RNG (never mob.getRandom()).
+        List<SpellcasterLoadout> sorted = new ArrayList<>(pool);
+        sorted.sort(java.util.Comparator.comparing(
+                l -> l.source() == null ? "" : l.source().toString()));
         long total = 0L;
-        for (SpellcasterLoadout l : pool) {
+        for (SpellcasterLoadout l : sorted) {
             total = Weights.saturatingAdd(total, Weights.normalize(l.poolWeight()));
         }
-        long roll = Weights.roll(total, random);
-        for (SpellcasterLoadout l : pool) {
+        long worldSeed = (mob.level() instanceof ServerLevel sl) ? sl.getSeed() : 0L;
+        long actorSeed = StableSampler.initialActorSeed(mob.getUUID(), worldSeed);
+        double u = StableSampler.uniformDraw(actorSeed, type, profession, StableSampler.PURPOSE_SELECTION);
+        long roll = Math.min(total - 1L, Math.max(0L, (long) Math.floor(u * total)));
+        for (SpellcasterLoadout l : sorted) {
             roll -= Weights.normalize(l.poolWeight());
             if (roll < 0) {
                 return l;
             }
         }
-        return pool.get(pool.size() - 1);
+        return sorted.get(sorted.size() - 1);
     }
 
     @Override
     protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager rm, ProfilerFiller profiler) {
         try {
+            UNSCOPED_MCA_WARNED.clear();
             catalog = build(files, rm);
             logLoadSummary(catalog);
         } catch (Exception ex) {

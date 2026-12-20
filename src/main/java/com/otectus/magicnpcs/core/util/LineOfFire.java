@@ -2,10 +2,16 @@ package com.otectus.magicnpcs.core.util;
 
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.adapter.NpcAdapter;
+import com.otectus.magicnpcs.core.assignment.ActorPolicy;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.persistence.FieldRecords;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -56,37 +62,31 @@ public final class LineOfFire {
         CASTER_AOE
     }
 
+    /** Hard blocker budget per release safety query: overflow means UNSAFE (§12 R09). */
+    public static final int MAX_BLOCKER_CANDIDATES = 64;
+
     /** An empty scan: nothing is ever blocked. Shared, so the "no protection configured" path allocates nothing. */
-    public static final Scan CLEAR = new Scan(List.of(), Vec3.ZERO, Vec3.ZERO);
+    public static final Scan CLEAR = new Scan(List.of(), Vec3.ZERO, Vec3.ZERO, false);
 
-    /**
-     * The protected entities near the caster→target corridor, captured once per decision.
-     *
-     * <p>Blockers are stored as their <b>bounding boxes</b>, not their positions. Before 0.6.1 they
-     * were stored as {@code Entity#position()} — the entity's <em>feet</em> — and compared against a
-     * segment drawn between two <em>eye</em> positions. A villager standing squarely in the line of
-     * fire measured its own eye height (~1.62) away from that segment, so the default
-     * {@code safety_radius} of 1.5 never tripped: {@code friendlyFireCheck}, {@code protectBystanders},
-     * {@code protectOwners} and the Recruits ally logic all silently passed at their shipped settings,
-     * and {@code /magicnpcs why} agreed with the wrong answer because it repeated the same arithmetic.
-     *
-     * @param blockers bounding boxes of protected entities inside the widened corridor box
-     * @param from     the caster's eye position
-     * @param to       the target's eye position (the impact point)
-     */
-    public record Scan(List<AABB> blockers, Vec3 from, Vec3 to) {
+    /** Sentinel scan returned when candidate query exceeds {@value #MAX_BLOCKER_CANDIDATES}: always UNSAFE. */
+    public static final Scan OVERFLOW_UNSAFE = new Scan(List.of(), Vec3.ZERO, Vec3.ZERO, true);
 
-        /**
-         * @return true if no protected entity's body comes within {@code radius} of the firing line.
-         *         Equivalent to {@code clearAt(radius, Geometry.CORRIDOR)}; kept for callers and tests
-         *         written before geometry was a parameter.
-         */
+    public record Scan(List<AABB> blockers, Vec3 from, Vec3 to, boolean overflowed) {
+
+        /** Back-compat 3-arg constructor for unit tests. */
+        public Scan(List<AABB> blockers, Vec3 from, Vec3 to) {
+            this(blockers, from, to, false);
+        }
+
         public boolean clearAt(double radius) {
             return clearAt(radius, Geometry.CORRIDOR);
         }
 
-        /** @return true if no protected entity's body lies inside {@code geometry} at {@code radius}. */
+        /** @return true if no protected entity's body lies inside {@code geometry} at {@code radius} and query did not overflow. */
         public boolean clearAt(double radius, Geometry geometry) {
+            if (overflowed) {
+                return false; // §12 R09: overflow means UNSAFE, never silently truncate!
+            }
             if (blockers.isEmpty()) {
                 return true;
             }
@@ -99,9 +99,9 @@ public final class LineOfFire {
             return true;
         }
 
-        /** @return true if this scan found nothing to protect (so no spell can be blocked by it). */
+        /** @return true if this scan found nothing to protect (and did not overflow). */
         public boolean isEmpty() {
-            return blockers.isEmpty();
+            return !overflowed && blockers.isEmpty();
         }
     }
 
@@ -114,6 +114,9 @@ public final class LineOfFire {
         Vec3 from = caster.getEyePosition();
         Vec3 to = target.getEyePosition();
         List<LivingEntity> nearby = protectedNear(caster, target, maxRadius, adapter);
+        if (nearby == null) {
+            return OVERFLOW_UNSAFE;
+        }
         if (nearby.isEmpty()) {
             return CLEAR;
         }
@@ -121,41 +124,104 @@ public final class LineOfFire {
         for (LivingEntity e : nearby) {
             blockers.add(e.getBoundingBox());
         }
-        return new Scan(blockers, from, to);
+        return new Scan(blockers, from, to, false);
     }
 
     /**
-     * The protected entities in the widened caster→target corridor. Single source of truth for
-     * "who counts as protected", shared by {@link #scan} and {@link #firstBlocker} so the
-     * {@code /magicnpcs why} diagnostic can never disagree with the check it is explaining.
+     * Verify conservative area clearance for support fields ({@code healing_circle}, {@code cleanse},
+     * {@code fortify}, {@code cloud_of_regeneration}) per §7 R05: returns {@code false} if any
+     * hostile, enemy, surrendered, captive, opted-out player, or >64 occupants exist inside {@code radius}.
+     */
+    public static boolean isAreaClearForSupport(Mob caster, LivingEntity center, double radius,
+                                                NpcAdapter adapter) {
+        if (caster == null || center == null || radius <= 0.0D || !Double.isFinite(radius)) {
+            return false;
+        }
+        AABB box = center.getBoundingBox().inflate(radius);
+        List<LivingEntity> occupants = caster.level().getEntitiesOfClass(
+                LivingEntity.class, box, e -> e != caster && e != center && e.isAlive());
+        if (occupants.size() > MAX_BLOCKER_CANDIDATES) {
+            return false; // overflow -> unsafe
+        }
+        double r2 = radius * radius;
+        Vec3 origin = center.position();
+        FieldRecords records = (caster.level() instanceof ServerLevel sl) ? FieldRecords.get(sl) : null;
+        for (LivingEntity e : occupants) {
+            if (distanceToPointSqr(e.getBoundingBox(), origin) > r2) {
+                continue;
+            }
+            if (HostPolicyHooks.mobCompat().map(h -> h.isProxy(e)).orElse(false)) {
+                continue; // Technical mirror proxy; real host entity is evaluated directly.
+            }
+            if (e instanceof Enemy || caster.getTarget() == e) {
+                return false; // hostile inside support field
+            }
+            if (e instanceof Mob m && m.getTarget() == caster) {
+                return false;
+            }
+            if (e instanceof ServerPlayer sp && !sp.isSpectator() && !sp.isCreative()) {
+                FieldRecords.PlayerRecord pr = records == null ? null : records.peekPlayer(sp.getUUID());
+                if (pr == null || !pr.acceptHelp()) {
+                    return false; // opted-out player inside support field
+                }
+            }
+            if (HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(e) || h.isCalmlySurrendered(e)).orElse(false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The protected entities in the widened caster→target corridor. Returns {@code null} on candidate
+     * cap overflow ({@value #MAX_BLOCKER_CANDIDATES}) so callers fail closed to UNSAFE (§12 R09).
      */
     private static List<LivingEntity> protectedNear(Mob caster, LivingEntity target,
                                                     double radius, NpcAdapter adapter) {
         AABB corridor = new AABB(caster.getEyePosition(), target.getEyePosition()).inflate(radius + 1.0);
-        boolean protectBystanders = MagicNpcsConfig.PROTECT_BYSTANDERS.get();
+        boolean villageMagic = isVillageMagicCaster(caster);
+        boolean protectBystanders = villageMagic || MagicNpcsConfig.PROTECT_BYSTANDERS.get();
         boolean protectPlayers = MagicNpcsConfig.PROTECT_TARGETED_PLAYERS.get();
-        // Filter inside getEntitiesOfClass rather than materialising every LivingEntity first.
-        return caster.level().getEntitiesOfClass(LivingEntity.class, corridor,
+        List<LivingEntity> found = caster.level().getEntitiesOfClass(LivingEntity.class, corridor,
                 e -> e != caster && e != target && e.isAlive()
+                        && !HostPolicyHooks.mobCompat().map(h -> h.isProxy(e)).orElse(false)
                         && (adapter.isAlly(caster, e)
-                            || (protectBystanders && isProtectedBystander(e, protectPlayers))));
+                            || (protectBystanders && isProtectedBystander(caster, e, protectPlayers, villageMagic))));
+        if (found.size() > MAX_BLOCKER_CANDIDATES) {
+            return null;
+        }
+        return found;
     }
 
-    /**
-     * Generic, mod-agnostic "do not blast the townsfolk" check. Covers vanilla and most NPC mods'
-     * civilians without importing them: any villager (vanilla, MCA, More Villagers and VillagersPlus all
-     * extend {@link AbstractVillager}), iron golems, tamed pets, and — only when
-     * {@code protectBystanderPlayers} is on — players.
-     */
-    private static boolean isProtectedBystander(LivingEntity e, boolean protectPlayers) {
+    private static boolean isVillageMagicCaster(Mob caster) {
+        ActorPolicy.SubjectClass cls = ActorPolicy.classify(caster);
+        return cls == ActorPolicy.SubjectClass.MCA_RESIDENT
+                || cls == ActorPolicy.SubjectClass.VANILLA_VILLAGER
+                || cls == ActorPolicy.SubjectClass.RECRUIT;
+    }
+
+    private static boolean isProtectedBystander(Mob caster, LivingEntity e, boolean protectPlayers,
+                                                boolean villageMagic) {
         if (e instanceof Player player) {
-            // A spectator cannot be hit and a creative player cannot be hurt, so neither is a reason
-            // to withhold a cast — an admin flying through a fight would otherwise mute every caster.
-            return protectPlayers && !player.isSpectator() && !player.isCreative();
+            if (player.isSpectator() || player.isCreative()) {
+                return false;
+            }
+            if (protectPlayers) {
+                return true;
+            }
+            // §7 R05: village magic always protects opted-out players and bystanders.
+            if (villageMagic) {
+                return true;
+            }
+            return false;
+        }
+        if (HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(e) || h.isCalmlySurrendered(e)).orElse(false)) {
+            return true; // surrendered actors are always protected from village/friendly fire
         }
         return e instanceof AbstractVillager
                 || e instanceof IronGolem
-                || e instanceof TamableAnimal;
+                || e instanceof TamableAnimal
+                || e.isBaby();
     }
 
     /**
@@ -181,7 +247,11 @@ public final class LineOfFire {
         Vec3 from = caster.getEyePosition();
         Vec3 to = target.getEyePosition();
         double r2 = radius * radius;
-        for (LivingEntity e : protectedNear(caster, target, radius, adapter)) {
+        List<LivingEntity> near = protectedNear(caster, target, radius, adapter);
+        if (near == null) {
+            return caster; // overflow sentinel
+        }
+        for (LivingEntity e : near) {
             if (distanceSqr(e.getBoundingBox(), from, to, geometry) <= r2) {
                 return e;
             }

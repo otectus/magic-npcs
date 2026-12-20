@@ -1,0 +1,15 @@
+{
+  "action": "clear_shot",
+  "cooldown": 100,
+  "description": "lesson.magicnpcs.clear_shot.description",
+  "enabled": true,
+  "format": 1,
+  "icon": "magicnpcs:textures/gui/lessons/clear_shot.png",
+  "min_range": 5.0,
+  "range": 16.0,
+  "safety_radius": 1.5,
+  "spell": "irons_spellbooks:magic_missile",
+  "starting": false,
+  "title": "lesson.magicnpcs.clear_shot.title",
+  "windup": 10
+}

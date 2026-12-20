@@ -3,7 +3,7 @@
 Not every Iron's spell works well on a generic mob. Mobs aim with their head/body rotation and have no
 sense of self-positioning, line-of-fire discipline, or combos, so spells that assume a thinking player
 (precise aiming, teleport-and-strike, terrain utility) tend to whiff or do nothing. Magic NPCs aims the
-caster at its target right before casting (see the wind-up/aim section in the main README), which makes
+caster at its target right before casting (see [Casting and combat mechanics](CASTING_AND_COMBAT.md#spell-lifecycle-and-timing)), which makes
 **target-aimed projectile** and **self/support** spells the most reliable choices.
 
 All ids below are `irons_spellbooks:<id>`. Use `/magicnpcs spells` for the live list with cooldowns
@@ -46,7 +46,7 @@ reactive `condition`).
 Effective only when the caster is on top of the target — pair with a low `max_range` (≤ 4) and a melee
 mob. Mobs won't reposition cleverly, so treat these as opportunistic.
 
-`flaming_strike`, `fang_strike`, `fang_swirl`, `shadow_slash`, `divine_smite`, `spectral_hammer`,
+`flaming_strike`, `fang_strike`, `fang_swirl`, `shadow_slash`, `divine_smite`,
 `volt_strike`, `blood_slash`, `heartstop`. (`root` and `stomp` are also close-range but need special
 handling — see the next section.)
 
@@ -92,15 +92,16 @@ entry is skipped. It costs nothing at runtime — no mana, no cooldown, no wind-
 |---|---|
 | `recall`, `pocket_dimension`, `touch_dig`, `portal`, `summon_ender_chest` | Iron's refuses these for any caster that is not a player, or they only do anything for one |
 | `teleport`, `frost_step`, `blood_step`, `burning_dash`, `ray_of_siphoning` | Iron's prepares these through its own casting-mob hooks (teleport destination, dash direction, aiming data) that a foreign mob cannot implement |
-| `flaming_barrage`, `thunder_step` | they read multi-target cast data that nothing builds for a mob |
-| `spectral_hammer` | it mines blocks; there is no combat behaviour for an NPC |
+| `flaming_barrage` | `MULTI_TARGET` — reads multi-target cast data that nothing builds for a mob |
+| `sacrifice` | `SPECIAL_PREPARATION` — only accepts one of the caster's own `IMagicSummon` entities as its target |
+| `spectral_hammer`, `touch_dig` (also utility-flagged), `wololo` | `UTILITY_NON_COMBAT` — mines blocks or recolours sheep wool; no combat behavior for an NPC |
 
 ## 😐 Allowed, but rarely what you want
 
 These cast fine and are supported, but need player-like intent to be useful — summons a mob won't
 manage, conversions, or utility with no combat payoff. Expect them to look like they "do nothing".
 
-`planar_sight`, `wololo`, `counterspell`, `summon_horse`, `summon_vex`, `summon_swords`,
+`planar_sight`, `counterspell`, `summon_horse`, `summon_vex`, `summon_swords`,
 `summon_polar_bear`, `raise_dead`, `arcane_shackle`, `slow`, `charge`, `ascension`, `telekinesis`.
 
 > These are guidelines, not hard rules — a tightly-tuned pack can absolutely use a "melee" or "AoE"

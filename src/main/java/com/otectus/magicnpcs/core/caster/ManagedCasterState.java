@@ -1,6 +1,10 @@
 package com.otectus.magicnpcs.core.caster;
 
+import com.otectus.magicnpcs.core.assignment.AssignmentPlan;
+import com.otectus.magicnpcs.core.assignment.OwnedChanges;
+import com.otectus.magicnpcs.core.persistence.FieldRecords;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 
 import java.util.HashMap;
@@ -43,6 +47,7 @@ public final class ManagedCasterState {
      */
     private final Map<ResourceLocation, Long> readyAtGameTime = new HashMap<>();
 
+    private final UUID actorUuid;
     private int catalogGeneration = -1;
     private ResourceLocation loadoutSource;
     private String loadoutHash;
@@ -54,8 +59,22 @@ public final class ManagedCasterState {
     private boolean idleScheduled;
     private int lastGoalHeartbeat = Integer.MIN_VALUE;
     private ReconcileResult lastResult;
+    private boolean heldForTest;
+    private final OwnedChanges owned = new OwnedChanges();
+    private int lastKnownAdapterLevel = -1;
+    private ResourceLocation lastKnownProfession;
+    private int lastKnownVillageId = Integer.MIN_VALUE;
+    private boolean lastKnownGuardState;
+    private boolean trackedResidentSnapshot;
+    private int stationaryTicks = 0;
+    private long lastSafetyBlockTick = Long.MIN_VALUE;
+    private long lastThreatAttackerTick = Long.MIN_VALUE;
+    private UUID lastThreatAttackerUuid;
+    private long lastPlayerInjuryTick = Long.MIN_VALUE;
 
-    private ManagedCasterState() {}
+    private ManagedCasterState(UUID actorUuid) {
+        this.actorUuid = actorUuid;
+    }
 
     /**
      * An unregistered, empty state for unit tests only — the constructor is private and
@@ -63,12 +82,12 @@ public final class ManagedCasterState {
      * exercise the decision cadence without a world.
      */
     static ManagedCasterState forTest() {
-        return new ManagedCasterState();
+        return new ManagedCasterState(null);
     }
 
     /** @return the state for {@code mob}, creating an empty one on first use. */
     public static ManagedCasterState of(Mob mob) {
-        return STATES.computeIfAbsent(mob.getUUID(), id -> new ManagedCasterState());
+        return STATES.computeIfAbsent(mob.getUUID(), ManagedCasterState::new);
     }
 
     /** @return the state for {@code mob}, or {@code null} if it has never been managed. */
@@ -140,15 +159,118 @@ public final class ManagedCasterState {
 
     // --- cooldowns ----------------------------------------------------------------------------
 
+    /** @return the exact owned goal/attribute/path tracker for this managed caster (R03). */
+    public OwnedChanges owned() {
+        return owned;
+    }
+
+    /** True when the installed plan is semantically equal to {@code plan} (ignoring catalog generation). */
+    public boolean matchesPlan(AssignmentPlan plan) {
+        AssignmentPlan current = owned.installedPlan();
+        return current != null && current.semanticallyEquals(plan);
+    }
+
+    public int lastKnownAdapterLevel() { return lastKnownAdapterLevel; }
+    public void setLastKnownAdapterLevel(int level) { this.lastKnownAdapterLevel = level; }
+
+    public ResourceLocation lastKnownProfession() { return lastKnownProfession; }
+    public int lastKnownVillageId() { return lastKnownVillageId; }
+    public boolean lastKnownGuardState() { return lastKnownGuardState; }
+    public boolean hasTrackedResidentSnapshot() { return trackedResidentSnapshot; }
+
+    public void updateResidentSnapshot(ResourceLocation profession, int villageId, boolean isGuard) {
+        this.lastKnownProfession = profession;
+        this.lastKnownVillageId = villageId;
+        this.lastKnownGuardState = isGuard;
+        this.trackedResidentSnapshot = true;
+    }
+
+    public int stationaryTicks() { return stationaryTicks; }
+    public void updateStationary(double horizVelSqr) {
+        if (horizVelSqr <= 0.0025D) {
+            stationaryTicks = Math.min(20, stationaryTicks + 1);
+        } else {
+            stationaryTicks = 0;
+        }
+    }
+
+    public long lastSafetyBlockTick() { return lastSafetyBlockTick; }
+    public void recordSafetyBlock(long now) { this.lastSafetyBlockTick = now; }
+
+    public void recordRecentAttacker(UUID attackerUuid, long now, boolean fromPlayer) {
+        this.lastThreatAttackerUuid = attackerUuid;
+        this.lastThreatAttackerTick = now;
+        if (fromPlayer) {
+            this.lastPlayerInjuryTick = now;
+        }
+    }
+
+    public UUID recentAttackerUuid(long now, long maxAgeTicks) {
+        if (lastThreatAttackerUuid == null || (now - lastThreatAttackerTick) > maxAgeTicks) {
+            return null;
+        }
+        return lastThreatAttackerUuid;
+    }
+
+    public boolean wasRecentlyHurtByPlayer(long now, long windowTicks) {
+        return lastPlayerInjuryTick > Long.MIN_VALUE && (now - lastPlayerInjuryTick) <= windowTicks;
+    }
+
     /**
-     * The clock every cooldown deadline is measured on.
-     *
-     * <p>{@code mob.tickCount} is not it. It counts from zero each time an entity is loaded, so a
-     * deadline written before an unload compared against a tick count that had restarted read as
-     * "resting for another twenty minutes". The level's game time is monotonic for as long as the
-     * level is loaded, which is exactly the lifetime of this in-memory state.
+     * Hydrate live in-memory deadlines from durable {@link FieldRecords.EconomyRecord} on join/activation
+     * so unloading or swapping schools can never clear scarcity (A10 / R08).
+     */
+    public void hydrateFromEconomy(Mob mob) {
+        if (mob == null || !(mob.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        FieldRecords records = FieldRecords.get(sl);
+        if (records == null) {
+            return;
+        }
+        FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+        if (econ == null) {
+            return;
+        }
+        long now = gameTime(mob);
+        if (econ.initialized()) {
+            this.manaInitialised = true;
+        }
+        for (Map.Entry<ResourceLocation, Long> e : econ.spellDeadlinesSnapshot().entrySet()) {
+            if (e.getValue() > now) {
+                this.readyAtGameTime.merge(e.getKey(), e.getValue(), Math::max);
+            }
+        }
+    }
+
+    /**
+     * Persist a spell cooldown deadline into both in-memory state and durable {@link FieldRecords} (R08).
+     * Never drops deadlines for spells absent from a temporary school swap (A10).
+     */
+    public boolean startDurableCooldown(Mob mob, ResourceLocation canonicalSpell, long cooldownTicks) {
+        long now = gameTime(mob);
+        if (mob != null && mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null && !records.isReadOnly()) {
+                FieldRecords.EconomyRecord econ = records.getOrCreateEconomy(mob.getUUID());
+                if (!econ.startSpellCooldown(canonicalSpell, now, cooldownTicks)) {
+                    return false; // true 256-entry saturation
+                }
+                records.markModified();
+            }
+        }
+        startCooldownAt(canonicalSpell, saturatingAdd(now, Math.max(0L, cooldownTicks)));
+        return true;
+    }
+
+    /**
+     * Overworld monotonic game time (R08), falling back to {@code mob.level().getGameTime()} when no
+     * server is attached (unit tests).
      */
     public static long gameTime(Mob mob) {
+        if (mob.level() instanceof ServerLevel sl && sl.getServer() != null && sl.getServer().overworld() != null) {
+            return sl.getServer().overworld().getGameTime();
+        }
         return mob.level().getGameTime();
     }
 
@@ -182,6 +304,20 @@ public final class ManagedCasterState {
     /** Forget {@code spell}'s cooldown entirely. */
     public void clearCooldown(ResourceLocation spell) {
         readyAtGameTime.remove(spell);
+        if (actorUuid != null && spell != null) {
+            com.otectus.magicnpcs.core.runtime.ServerContext ctx =
+                    com.otectus.magicnpcs.core.runtime.ServerContext.current();
+            if (ctx != null && ctx.server() != null) {
+                FieldRecords records = FieldRecords.get(ctx.server());
+                if (records != null && !records.isReadOnly()) {
+                    FieldRecords.EconomyRecord econ = records.peekEconomy(actorUuid);
+                    if (econ != null) {
+                        econ.clearSpellCooldown(spell);
+                        records.markModified();
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -314,6 +450,26 @@ public final class ManagedCasterState {
 
     public void setSelfDefenseGranted(boolean granted) {
         this.selfDefenseGranted = granted;
+    }
+
+    // --- GameTest hold ---------------------------------------------------------------------------
+
+    /**
+     * Take this mob out of reconciliation: a GameTest installed its casting goal by hand and owns it.
+     *
+     * <p>Through 0.9.1 such tests were at the mercy of every other test in their batch. A test that
+     * changed a config value triggered a config reload, which queued every loaded mob for
+     * reconciliation, and the reconciler correctly removed every casting goal the catalog did not
+     * back - including the ones other tests had just installed, mid-channel. Never set outside
+     * GameTests.
+     */
+    public void holdForTest() {
+        this.heldForTest = true;
+    }
+
+    /** @return true when a GameTest owns this mob's casting goal and reconciliation must not touch it. */
+    public boolean heldForTest() {
+        return heldForTest;
     }
 
     // --- last outcome -------------------------------------------------------------------------

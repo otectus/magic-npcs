@@ -67,17 +67,24 @@ class DocumentedCommandsTest {
             "audit",
             "audit spells",
             "audit status",
-            "audit cancel");
+            "audit cancel",
+            "training",
+            "training inspect",
+            "training validate",
+            "training stats",
+            "training unlock");
 
     /**
      * Paths that need a subcommand to do anything. Documentation may still name them — every one of
      * them prints its usage since 0.6.2 — but a line that is offered as something to <em>run</em>
      * should be complete.
      */
-    private static final Set<String> HEADING_PATHS = Set.of("loadout", "school", "audit");
+    private static final Set<String> HEADING_PATHS = Set.of("loadout", "school", "audit", "training");
 
     private static final List<String> DOCS = List.of(
             "README.md", "CURSEFORGE_DESCRIPTION.md", "CHANGELOG.md",
+            "docs/COMMANDS.md", "docs/FIELD_LESSONS_AND_VILLAGE_MAGIC.md",
+            "docs/COMPATIBILITY.md", "docs/SCHOOL_TOME_AND_RECIPES.md", "docs/CONFIGURATION.md",
             "docs/loadouts/README.md", "docs/schools.md", "docs/mob-friendly-spells.md",
             "docs/compat/irons-addons.md");
 
@@ -184,8 +191,11 @@ class DocumentedCommandsTest {
     @Test
     void everyJsonExampleInTheDocsParses() throws IOException {
         List<String> broken = new ArrayList<>();
-        for (String doc : Stream.concat(DOCS.stream(), Stream.of("docs/loadouts/examples/skeleton.json",
-                "docs/loadouts/examples/witch.json")).toList()) {
+        for (String doc : Stream.concat(DOCS.stream(), Stream.of(
+                "docs/loadouts/examples/skeleton.json",
+                "docs/loadouts/examples/witch.json",
+                "docs/loadouts/examples/house_cleric.json",
+                "docs/loadouts/examples/custom_resident_role.json")).toList()) {
             String text = read(doc);
             if (doc.endsWith(".json")) {
                 try {
@@ -220,7 +230,8 @@ class DocumentedCommandsTest {
     void theAdvertisedHeadlineCommandsAreAllInTheTree() {
         Set<String> advertised = new LinkedHashSet<>(List.of(
                 "why", "loadout entity", "loadout id", "validate", "config", "reconcile",
-                "school info", "school set", "school pool", "spells"));
+                "school info", "school set", "school pool", "spells",
+                "training inspect", "training validate", "training stats", "training unlock"));
         advertised.removeAll(KNOWN_PATHS);
         assertTrue(advertised.isEmpty(),
                 "advertised but not registered: " + advertised.toString().toLowerCase(Locale.ROOT));

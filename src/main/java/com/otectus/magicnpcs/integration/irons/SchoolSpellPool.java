@@ -1,20 +1,27 @@
 package com.otectus.magicnpcs.integration.irons;
 
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
+import com.otectus.magicnpcs.core.assignment.ActorPolicy;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.assignment.StableSampler;
+import com.otectus.magicnpcs.core.caster.CastIntent;
+import com.otectus.magicnpcs.core.caster.RecipientPolicy;
 import com.otectus.magicnpcs.core.diag.SchoolPoolReport;
 import com.otectus.magicnpcs.core.loadout.LoadoutEntry;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
-import com.otectus.magicnpcs.core.util.Weights;
+import com.otectus.magicnpcs.core.persistence.FieldRecords;
 import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.api.spells.CastType;
 import io.redspace.ironsspellbooks.api.spells.SchoolType;
 import io.redspace.ironsspellbooks.api.spells.SpellRarity;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.RandomSource;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.npc.Villager;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,16 +29,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Builds a {@link SpellcasterLoadout} dynamically from an Iron's {@link SchoolType}:
- * the spells are whatever that school currently offers (so addon-added spells are
- * picked up automatically), filtered and weighted per {@link MagicNpcsConfig}. The
- * resulting loadout feeds the unchanged {@link NpcSpellAttackGoal}.
+ * Builds a deterministic {@link SpellcasterLoadout} from an Iron's {@link SchoolType} (R02, R05, A03, A12).
  *
- * <p>{@link #report(SchoolType)} runs the same filter chain but records <em>why</em> each spell was
- * dropped, so {@code /magicnpcs school pool} and the reload summary can explain an empty school instead
- * of a command silently reporting "0 NPCs" (W4).
- *
- * <p>Iron's-side: lives in {@code integration.irons}, classloaded only when Iron's is present.
+ * <p>Eliminates entity RNG ({@code mob.getRandom()}) entirely: delegates to {@link StableSampler}
+ * using the actor's persisted seed and previous picks, excludes hazardous support spells from
+ * generated passive pools, distinguishes non-attacking civilians from MCA guards/combatants, and
+ * supports read-only previewing without writing any state.
  */
 public final class SchoolSpellPool {
     private static final String[] SUPPORT_KEYWORDS =
@@ -39,45 +42,116 @@ public final class SchoolSpellPool {
 
     private SchoolSpellPool() {}
 
-    /** @return a synthesized loadout for {@code school}, or {@code null} if the school yields no castable spells. */
+    /** Result of building a school loadout, including the base sampled picks to persist on commit. */
+    public record BuiltSchool(SpellcasterLoadout loadout, List<ResourceLocation> basePicks) {}
+
+    /**
+     * Build a deterministic loadout for {@code school} on {@code mob} without mutating {@code mob} or
+     * consuming combat RNG. Existing callers continue to work cleanly.
+     */
     public static SpellcasterLoadout buildLoadout(SchoolType school, Mob mob) {
-        List<Candidate> candidates = candidates(school, null);
+        BuiltSchool built = buildDetailed(school, mob, null);
+        return built == null ? null : built.loadout();
+    }
+
+    /**
+     * Build a deterministic school loadout with optional active-lesson spell substitution and
+     * persisted-pick retention. Completely read-only: caller persists {@code basePicks} on commit.
+     */
+    public static BuiltSchool buildDetailed(SchoolType school, Mob mob, ResourceLocation lessonSpellId) {
+        List<StableSampler.Candidate> candidates = candidates(school, null, lessonSpellId);
         if (candidates.isEmpty()) {
             return null;
         }
-        double maxRange = MagicNpcsConfig.SCHOOLS_ATTACK_MAX_RANGE.get();
-        int want = Math.min(MagicNpcsConfig.SCHOOLS_SPELLS_PER_SCHOOL.get(), candidates.size());
-        List<Candidate> chosen = weightedSample(candidates, want, mob.getRandom());
-        // A caster that can never hold a target can only ever use SUPPORT spells, so a sample that
-        // happened to draw four ATTACK spells left it with a casting goal, a regenerating mana pool,
-        // and nothing it could ever do. Swap one in rather than shipping a caster that cannot cast.
-        if (needsSupport(mob)) {
-            ensureSupport(chosen, candidates, mob);
+        boolean nonAttacker = needsSupport(mob);
+        // If this actor cannot attack (e.g. civilian villager / MCA civilian), a school with zero
+        // usable support spells cannot produce a functional caster (A12).
+        if (nonAttacker && candidates.stream().noneMatch(StableSampler.Candidate::usableSupport)) {
+            return null;
+        }
+        // For non-attacking civilians, filter out ATTACK entries when selecting so we never hand a
+        // peaceful MCA civilian offensive combat spells on a manual school (§8 R10 / §8 R11).
+        List<StableSampler.Candidate> effectivePool = candidates;
+        if (nonAttacker && isMcaCivilian(mob)) {
+            effectivePool = candidates.stream()
+                    .filter(StableSampler.Candidate::usableSupport)
+                    .toList();
+            if (effectivePool.isEmpty()) {
+                return null;
+            }
         }
 
-        List<LoadoutEntry> spells = new ArrayList<>(chosen.size());
-        for (Candidate c : chosen) {
-            double range = c.role == LoadoutEntry.Role.ATTACK ? maxRange : 0.0;
-            spells.add(new LoadoutEntry(c.id, c.level, c.weight, 0.0, range, 1.5, c.role));
+        long worldSeed = (mob.level() instanceof ServerLevel sl) ? sl.getSeed() : 0L;
+        long actorSeed = StableSampler.initialActorSeed(mob.getUUID(), worldSeed);
+        List<ResourceLocation> previousPicks = List.of();
+        if (mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null) {
+                FieldRecords.ActorRecord ar = records.peekActor(mob.getUUID());
+                if (ar != null) {
+                    actorSeed = ar.seed();
+                    previousPicks = ar.sampledPicks(school.getId());
+                }
+            }
+        }
+        ResourceLocation profession = professionForSeed(mob);
+        int want = Math.min(MagicNpcsConfig.SCHOOLS_SPELLS_PER_SCHOOL.get(), effectivePool.size());
+
+        StableSampler.SampleResult sampled = StableSampler.sample(
+                effectivePool, want, previousPicks, actorSeed, school.getId(), profession,
+                nonAttacker, lessonSpellId);
+        if (sampled.effectivePicks().isEmpty()) {
+            return null;
+        }
+
+        double maxRange = MagicNpcsConfig.SCHOOLS_ATTACK_MAX_RANGE.get();
+        List<LoadoutEntry> spells = new ArrayList<>(sampled.effectivePicks().size());
+        for (StableSampler.Candidate c : sampled.effectivePicks()) {
+            CastIntent recipient = RecipientPolicy.resolveIntent(c.canonicalId(), c.role(), null);
+            if (c.role() == LoadoutEntry.Role.SUPPORT && recipient == null) {
+                continue; // never turn a rejected support spell into an attack (§7 R05)
+            }
+            double minRange = (recipient == CastIntent.ALLY) ? 2.0D : 0.0D;
+            double range = switch (recipient == null ? CastIntent.ATTACK : recipient) {
+                case ATTACK -> maxRange;
+                case ALLY -> Math.min(8.0D, maxRange);
+                default -> 0.0D;
+            };
+            Double allyRadius = (recipient == CastIntent.ALLY) ? 8.0D : null;
+            Double allyThreshold = (recipient == CastIntent.ALLY) ? 0.5D : null;
+            spells.add(new LoadoutEntry(c.canonicalId(), c.level(), c.weight(), minRange, range, 1.5,
+                    c.role(), null, null, null, null, null, null, null, false, List.of(),
+                    LoadoutEntry.HandRequirement.EITHER, recipient, allyThreshold, allyRadius,
+                    LoadoutEntry.ResidentTrigger.ORDINARY, null));
+        }
+        if (spells.isEmpty()) {
+            return null;
         }
 
         double baseMana = MagicNpcsConfig.SCHOOLS_BASE_MAX_MANA.get();
         double regen = MagicNpcsConfig.SCHOOLS_BASE_MANA_REGEN.get();
-        return new SpellcasterLoadout(EntityType.getKey(mob.getType()), baseMana, regen, spells);
+        SpellcasterLoadout loadout = new SpellcasterLoadout(
+                EntityType.getKey(mob.getType()), null, baseMana, regen, spells,
+                null, null, 1, new ResourceLocation("magicnpcs", "school/" + school.getId().getPath()),
+                false, true, com.otectus.magicnpcs.core.loadout.LoadoutSourceTier.BUILT_IN,
+                null, com.otectus.magicnpcs.core.loadout.NativeAttackPolicy.COEXIST, null, true);
+
+        List<ResourceLocation> baseIds = sampled.basePicks().stream()
+                .map(StableSampler.Candidate::canonicalId)
+                .toList();
+        return new BuiltSchool(loadout, baseIds);
     }
 
     /**
-     * Run the filter chain for {@code school} and record every decision, for diagnostics. Never
-     * consumes randomness and never touches an entity, so it is safe to call from a command or at
-     * reload time.
+     * Run the filter chain for {@code school} and record every decision, for diagnostics.
      */
     public static SchoolPoolReport report(SchoolType school) {
         List<SchoolPoolReport.Drop> drops = new ArrayList<>();
-        List<Candidate> survivors = candidates(school, drops);
+        List<StableSampler.Candidate> survivors = candidates(school, drops, null);
         List<SchoolPoolReport.Survivor> rows = new ArrayList<>(survivors.size());
-        for (Candidate c : survivors) {
-            rows.add(new SchoolPoolReport.Survivor(c.id.toString(), c.level, c.rarity,
-                    c.role.name().toLowerCase(Locale.ROOT), c.weight));
+        for (StableSampler.Candidate c : survivors) {
+            rows.add(new SchoolPoolReport.Survivor(c.canonicalId().toString(), c.level(), c.rarity(),
+                    c.role().name().toLowerCase(Locale.ROOT), c.weight()));
         }
         rows.sort(Comparator.comparing(SchoolPoolReport.Survivor::spellId));
         drops.sort(Comparator.comparing(SchoolPoolReport.Drop::spellId));
@@ -97,25 +171,38 @@ public final class SchoolSpellPool {
     }
 
     /**
-     * The single filter chain, shared by {@link #buildLoadout} and {@link #report} so the diagnostic can
-     * never drift from the behaviour. When {@code drops} is non-null, each rejected spell is recorded
-     * with the first filter that rejected it.
-     *
-     * <p>Note on cast types: {@code CONTINUOUS} spells are excluded by default because nothing drives a
-     * channel loop for a mob, but {@code LONG} spells are now included — 0.5.0 taught the goal to
-     * channel them ({@code resolveWindup} → Iron's cast time, then {@code onServerCastComplete}), while
-     * this filter still rejected them, which on its own emptied several schools (W4).
+     * True when {@code school} currently yields a legal candidate matching {@code canonicalSpellId}.
+     * Used by the Teach UI to list compatible schools based on actual registry and filters (§6 R07).
      */
-    private static List<Candidate> candidates(SchoolType school, List<SchoolPoolReport.Drop> drops) {
+    public static boolean schoolContainsSpell(SchoolType school, ResourceLocation canonicalSpellId) {
+        if (school == null || canonicalSpellId == null) {
+            return false;
+        }
+        for (StableSampler.Candidate c : candidates(school, null, canonicalSpellId)) {
+            if (canonicalSpellId.equals(c.canonicalId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The single filter chain shared by {@link #buildDetailed} and {@link #report}.
+     *
+     * <p>Per §7 R02: if a lesson spell is missing at the configured generated level solely because its
+     * rarity at that level exceeds {@code maxRarity}, test the highest legal level down to the native
+     * minimum before reporting no usable entry (never circumventing banned schools/spells/cast types/caps).
+     */
+    private static List<StableSampler.Candidate> candidates(SchoolType school,
+                                                            List<SchoolPoolReport.Drop> drops,
+                                                            ResourceLocation lessonSpellId) {
         SpellRarity rarityCap = parseRarity(MagicNpcsConfig.SCHOOLS_MAX_RARITY.get());
         int levelCap = MagicNpcsConfig.SCHOOLS_MAX_SPELL_LEVEL.get();
         boolean includeSupport = MagicNpcsConfig.SCHOOLS_INCLUDE_SUPPORT.get();
         boolean inverseRarity = MagicNpcsConfig.SCHOOLS_WEIGHTING_MODE.get().equalsIgnoreCase("INVERSE_RARITY");
         List<String> allowedCastTypes = MagicNpcsConfig.allowedCastTypes();
 
-        List<Candidate> candidates = new ArrayList<>();
-        // getSpellsForSchool returns every registered spell in the school, disabled ones included
-        // (verified against Iron's 3.15.2 — it is a plain registry filter), so isEnabled() is required.
+        List<StableSampler.Candidate> candidates = new ArrayList<>();
         for (AbstractSpell spell : SpellRegistry.getSpellsForSchool(school)) {
             ResourceLocation id = spell.getSpellResource();
             String spellId = id == null ? spell.getSpellName() : id.toString();
@@ -142,71 +229,91 @@ public final class SchoolSpellPool {
                 drop(drops, spellId, SpellCompat.unsupportedReason(spell));
                 continue;
             }
-            int level = Math.max(spell.getMinLevel(), Math.min(spell.getMaxLevel(), levelCap));
+            int minLvl = Math.max(1, spell.getMinLevel());
+            int maxAllowed = Math.max(minLvl, Math.min(spell.getMaxLevel(), levelCap));
+            int level = maxAllowed;
             SpellRarity rarity = spell.getRarity(level);
+            // §7 R02 level fallback for lesson/support spell if configured level exceeds rarityCap.
+            if (rarity.getValue() > rarityCap.getValue()
+                    && (id.equals(lessonSpellId) || RecipientPolicy.allowedInGeneratedSupport(id))) {
+                int fallback = -1;
+                for (int probe = maxAllowed - 1; probe >= minLvl; probe--) {
+                    if (spell.getRarity(probe).getValue() <= rarityCap.getValue()) {
+                        fallback = probe;
+                        break;
+                    }
+                }
+                if (fallback > 0) {
+                    level = fallback;
+                    rarity = spell.getRarity(level);
+                }
+            }
             if (rarity.getValue() > rarityCap.getValue()) {
                 drop(drops, spellId, rarity.name() + " at level " + level
                         + " is above schools.maxRarity=" + rarityCap.name());
                 continue;
             }
+
             boolean support = isSupport(id, spell);
             if (support && !includeSupport) {
                 drop(drops, spellId, "support spell, and schools.includeSupportSpells is false");
                 continue;
             }
+            // §7 R05: exclude placement/damage/targeting/movement hazards from generated passive support.
+            if (support && RecipientPolicy.isHazardExcluded(id)) {
+                drop(drops, spellId, "excluded from generated passive support: " + RecipientPolicy.ruleFor(id).note());
+                continue;
+            }
+            boolean usableSupport = support && RecipientPolicy.resolveIntent(id, LoadoutEntry.Role.SUPPORT, null) != null;
+            if (support && !usableSupport) {
+                drop(drops, spellId, "no safe reviewed support recipient binding for " + id);
+                continue;
+            }
             int weight = inverseRarity
                     ? Math.max(1, (SpellRarity.LEGENDARY.getValue() + 1) - rarity.getValue())
                     : 1;
-            candidates.add(new Candidate(id, level, weight,
-                    support ? LoadoutEntry.Role.SUPPORT : LoadoutEntry.Role.ATTACK, rarity.name()));
+            candidates.add(new StableSampler.Candidate(id, level, weight,
+                    support ? LoadoutEntry.Role.SUPPORT : LoadoutEntry.Role.ATTACK,
+                    usableSupport, rarity.name()));
         }
         return candidates;
     }
 
     /**
-     * @return true if this mob can only ever use SUPPORT spells, so a pool without one is useless to
-     *         it. A vanilla villager has an empty {@code GoalSelector} and nothing ever calls
-     *         {@code setTarget} on it — not even a raid — so it never has a target, and the casting
-     *         goal only considers ATTACK entries when it does. Enabling the self-defence goal gives it
-     *         a way to acquire one, at which point ATTACK spells become useful again.
+     * Distinguish roles accurately (A12): MCA guards and archers CAN fight via brain targets, so they
+     * are NOT passive-only; MCA civilians and peaceful vanilla villagers (when selfDefense is off)
+     * require a usable support spell.
      */
     public static boolean needsSupport(Mob mob) {
-        return mob instanceof net.minecraft.world.entity.npc.Villager
-                && !MagicNpcsConfig.SCHOOLS_VILLAGERS_SELF_DEFENSE.get();
+        if (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+            return HostPolicyHooks.mca().map(h -> !h.isGuard(mob)).orElse(true);
+        }
+        return mob instanceof Villager && !MagicNpcsConfig.SCHOOLS_VILLAGERS_SELF_DEFENSE.get();
     }
 
-    /** @return true if this school currently yields at least one SUPPORT spell a mob could self-cast. */
+    private static boolean isMcaCivilian(Mob mob) {
+        return ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT
+                && HostPolicyHooks.mca().map(h -> !h.isGuard(mob)).orElse(true);
+    }
+
+    private static ResourceLocation professionForSeed(Mob mob) {
+        if (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+            return HostPolicyHooks.mca().map(h -> h.professionId(mob)).orElse(null);
+        }
+        if (mob instanceof Villager v) {
+            return BuiltInRegistries.VILLAGER_PROFESSION.getKey(v.getVillagerData().getProfession());
+        }
+        return null;
+    }
+
+    /** @return true if this school currently yields at least one safe usable SUPPORT spell. */
     public static boolean hasSupportSpell(SchoolType school) {
-        for (Candidate c : candidates(school, null)) {
-            if (c.role == LoadoutEntry.Role.SUPPORT) {
+        for (StableSampler.Candidate c : candidates(school, null, null)) {
+            if (c.usableSupport()) {
                 return true;
             }
         }
         return false;
-    }
-
-    /** Replace one sampled ATTACK spell with a SUPPORT spell, if the school has one to give. */
-    private static void ensureSupport(List<Candidate> chosen, List<Candidate> pool, Mob mob) {
-        for (Candidate c : chosen) {
-            if (c.role == LoadoutEntry.Role.SUPPORT) {
-                return;
-            }
-        }
-        List<Candidate> support = new ArrayList<>();
-        for (Candidate c : pool) {
-            if (c.role == LoadoutEntry.Role.SUPPORT) {
-                support.add(c);
-            }
-        }
-        if (support.isEmpty()) {
-            return; // nothing to offer; the caller's school choice should have avoided this school
-        }
-        Candidate pick = support.get(mob.getRandom().nextInt(support.size()));
-        if (chosen.isEmpty()) {
-            chosen.add(pick);
-        } else {
-            chosen.set(chosen.size() - 1, pick);
-        }
     }
 
     private static void drop(List<SchoolPoolReport.Drop> drops, String spellId, String reason) {
@@ -216,23 +323,20 @@ public final class SchoolSpellPool {
     }
 
     /**
-     * Decide whether a generated-pool spell is a self-cast SUPPORT entry.
-     *
-     * <p>The configured {@code schools.supportSpellIds} list is authoritative. Failing that, a spell
-     * whose reviewed capability says it needs a hostile <em>target entity</em> can never be a self-cast,
-     * so it is an ATTACK entry regardless of what it is called — that check comes first, because it is
-     * a targeting fact rather than a guess.
-     *
-     * <p>Only then does the name-keyword heuristic run, and only as a last resort. It was the whole
-     * classification through 0.6.1, which misfiled any add-on spell whose name happened to contain
-     * "shield" or "ward" and any healing spell that did not (audit "School pool classification").
+     * Authoritative classification: configured {@code schools.supportSpellIds} and reviewed
+     * {@link RecipientPolicy} come first. A guessed keyword is a diagnostic hint only (§7 R05)
+     * and never overrides an offensive {@code TARGET_ENTITY} spell or a reviewed non-support rule.
      */
     private static boolean isSupport(ResourceLocation id, AbstractSpell spell) {
+        RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(id);
+        if (rule.classification() != RecipientPolicy.Classification.UNREVIEWED) {
+            return true;
+        }
         if (MagicNpcsConfig.isSupportSpellId(id.toString())) {
             return true;
         }
         if (SpellCompat.requiresTargetEntity(spell)) {
-            return false; // needs someone to point at; a self-cast cannot supply that
+            return false;
         }
         String name = spell.getSpellName().toLowerCase(Locale.ROOT);
         for (String kw : SUPPORT_KEYWORDS) {
@@ -243,28 +347,6 @@ public final class SchoolSpellPool {
         return false;
     }
 
-    /** Pick {@code count} distinct candidates with probability proportional to weight. */
-    private static List<Candidate> weightedSample(List<Candidate> pool, int count, RandomSource random) {
-        List<Candidate> remaining = new ArrayList<>(pool);
-        List<Candidate> out = new ArrayList<>(count);
-        while (out.size() < count && !remaining.isEmpty()) {
-            long total = 0L;
-            for (Candidate c : remaining) {
-                total = Weights.saturatingAdd(total, Weights.normalize(c.weight));
-            }
-            long roll = Weights.roll(total, random);
-            int idx = 0;
-            for (; idx < remaining.size(); idx++) {
-                roll -= Weights.normalize(remaining.get(idx).weight);
-                if (roll < 0) {
-                    break;
-                }
-            }
-            out.add(remaining.remove(Math.min(idx, remaining.size() - 1)));
-        }
-        return out;
-    }
-
     private static SpellRarity parseRarity(String s) {
         try {
             return SpellRarity.valueOf(s.toUpperCase(Locale.ROOT));
@@ -272,6 +354,4 @@ public final class SchoolSpellPool {
             return SpellRarity.RARE;
         }
     }
-
-    private record Candidate(ResourceLocation id, int level, int weight, LoadoutEntry.Role role, String rarity) {}
 }

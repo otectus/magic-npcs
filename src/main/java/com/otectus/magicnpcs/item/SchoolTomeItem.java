@@ -1,6 +1,13 @@
 package com.otectus.magicnpcs.item;
 
+import com.otectus.magicnpcs.config.MagicNpcsConfig;
+import com.otectus.magicnpcs.core.training.TomeService;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -9,27 +16,35 @@ import net.minecraft.world.level.Level;
 import java.util.List;
 
 /**
- * School Tome — right-click an NPC to inspect its casting setup, sneak-right-click to cycle its
- * assigned magic school (and, past the last school, to stop it casting).
+ * School Tome — main-hand use in the air opens <b>Field notes</b>; main-hand use on an NPC opens
+ * <b>Inspect</b>; sneak-use on an NPC opens <b>Teach</b> directly with the next valid school
+ * previewed without mutating anything until confirmed (R06).
  *
- * <p>The item itself is deliberately inert: it is vanilla-only so it registers without Iron's, and it
- * carries no interaction logic at all. That logic lives in
- * {@code integration.irons.SchoolTomeInteraction}, a {@code PlayerInteractEvent.EntityInteract}
- * handler.
- *
- * <p><b>Do not move the behaviour back into {@code interactLivingEntity}.</b> Forge's patched
- * {@code Player#interactOn} calls {@code entity.interact(...)} <em>before</em> the item callback and
- * returns early if it consumed the click — and both documented targets consume it: Recruits opens its
- * own GUI or cycles follow state, and a vanilla villager opens its trade screen. The item callback was
- * therefore dead code on every villager and every recruit.
+ * <p>Entity interactions are handled in the neutral {@link TomeService} via Forge's
+ * {@code EntityInteract} and {@code EntityInteractSpecific} events so villagers, MCA residents,
+ * and recruits cannot consume the click with trades, gifts, or follow toggles first.
  */
 public class SchoolTomeItem extends Item {
+
     public SchoolTomeItem(Properties properties) {
         super(properties);
     }
 
     @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        // §5 R06: offhand Tome or disabled Tome passes through untouched.
+        if (hand != InteractionHand.MAIN_HAND || !MagicNpcsConfig.SCHOOLS_ITEM_ENABLED.get()) {
+            return InteractionResultHolder.pass(stack);
+        }
+        if (!level.isClientSide() && player instanceof ServerPlayer sp) {
+            TomeService.openFieldNotes(sp, hand);
+        }
+        return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+    }
+
+    @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.translatable("item.magicnpcs.school_tome.desc").withStyle(net.minecraft.ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("item.magicnpcs.school_tome.desc").withStyle(ChatFormatting.GRAY));
     }
 }

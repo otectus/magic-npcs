@@ -1,0 +1,12 @@
+{
+  "action": "second_wind",
+  "cooldown": 600,
+  "description": "lesson.magicnpcs.second_wind.description",
+  "enabled": true,
+  "format": 1,
+  "icon": "magicnpcs:textures/gui/lessons/second_wind.png",
+  "spell": "irons_spellbooks:heal",
+  "starting": false,
+  "threshold": 0.4,
+  "title": "lesson.magicnpcs.second_wind.title"
+}

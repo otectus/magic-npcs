@@ -37,7 +37,22 @@ public final class EasyNpcIntegration {
                 castingHooksInstalled ? "active" : "inactive (Iron's Spellbooks not detected)");
     }
 
-    /** Release everything held in Easy NPC's static registries when the server stops. */
+    /**
+     * Attach the server-lifetime half of the integration. Called when each server starts, so a second
+     * world in the same client session is served exactly like the first (roadmap MN-010).
+     */
+    public static void activate() {
+        if (castingHooksInstalled) {
+            EasyNpcCastingIntegration.activate();
+        }
+    }
+
+    /** @return whether the server-lifetime half is attached; false when there are no casting hooks. */
+    public static boolean active() {
+        return castingHooksInstalled && EasyNpcCastingIntegration.active();
+    }
+
+    /** Release the server-lifetime half when the server stops. The static registrations stay. */
     public static void shutdown() {
         if (castingHooksInstalled) {
             EasyNpcCastingIntegration.shutdown();

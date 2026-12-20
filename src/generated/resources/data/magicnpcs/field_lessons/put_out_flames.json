@@ -1,0 +1,11 @@
+{
+  "action": "put_out_flames",
+  "cooldown": 200,
+  "description": "lesson.magicnpcs.put_out_flames.description",
+  "enabled": true,
+  "format": 1,
+  "icon": "magicnpcs:textures/gui/lessons/put_out_flames.png",
+  "range": 5.0,
+  "starting": true,
+  "title": "lesson.magicnpcs.put_out_flames.title"
+}

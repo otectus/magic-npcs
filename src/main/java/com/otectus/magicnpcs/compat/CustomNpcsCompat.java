@@ -125,7 +125,29 @@ public final class CustomNpcsCompat {
         }
     }
 
-    /** Tear the bridge down when the server stops. No-op unless {@link #init} actually started it. */
+    /**
+     * Attach the bridge's server-lifetime half for a server that is starting. No-op unless
+     * {@link #init} registered the one-time half, so an absent or unsupported CustomNPCs stays off.
+     *
+     * <p>Through 0.9.1 the bridge was started once at mod construction and torn down by the first
+     * server stop, and nothing started it again: a second world opened in the same client session
+     * had no CustomNPCs integration at all (roadmap MN-010).
+     */
+    public static void activate() {
+        if (!initialised) {
+            return;
+        }
+        try {
+            Class.forName(INTEGRATION_CLASS).getMethod("activate").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError ex) {
+            markError("the CustomNPCs integration could not be activated for this server", ex);
+        }
+    }
+
+    /**
+     * Tear the bridge's server-lifetime half down when the server stops. The one-time registrations
+     * stay, so {@link #activate} can bring the bridge back for the next world.
+     */
     public static void shutdown() {
         if (!initialised) {
             return;
@@ -134,9 +156,12 @@ public final class CustomNpcsCompat {
             Class.forName(INTEGRATION_CLASS).getMethod("shutdown").invoke(null);
         } catch (ReflectiveOperationException | LinkageError ex) {
             markError("the CustomNPCs integration could not be shut down cleanly", ex);
-        } finally {
-            initialised = false;
         }
+    }
+
+    /** @return true once the one-time registration succeeded, for the lifecycle GameTest. */
+    public static boolean initialised() {
+        return initialised;
     }
 
     public static Status status() {

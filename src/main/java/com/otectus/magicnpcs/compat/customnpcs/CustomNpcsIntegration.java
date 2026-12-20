@@ -51,8 +51,23 @@ public final class CustomNpcsIntegration {
     private static Supplier<String> repairCounters;
     private static Runnable repairReset;
 
+    /** The one-time half's outputs, kept so each server's activation can rebuild the live half. */
+    private static Consumer<Mob> repairHook;
+    private static Supplier<CustomNpcsScriptApi> scriptApi = CustomNpcsScriptApi::inactive;
+    private static boolean probed;
+
     private CustomNpcsIntegration() {}
 
+    /**
+     * The one-time half, at mod construction: probe the API, register the adapter, the Forge-bus
+     * activity listener, the diagnostics contributor and the creative tab. None of these hold
+     * per-world state, so registering them again for a second world would only duplicate them.
+     *
+     * <p>The server-lifetime half - the API-bus bridge and the script surface - is {@link #activate},
+     * called when each server starts. Through 0.9.1 both halves ran here and {@link #shutdown} tore the
+     * second down when the first world closed, so a second world in the same client session had no
+     * CustomNPCs bridge at all and nothing said so (roadmap MN-010).
+     */
     public static void init(IEventBus modBus) {
         if (!probe()) {
             CustomNpcsCompat.markProbeFailed(probeResult);
@@ -60,11 +75,10 @@ public final class CustomNpcsIntegration {
                     + "({}). The bridge is off; nothing has been registered.", probeResult);
             return;
         }
+        probed = true;
 
         NpcAdapters.register(new CustomNpcsAdapter());
 
-        Consumer<Mob> repairHook = null;
-        Supplier<CustomNpcsScriptApi> scriptApi = CustomNpcsScriptApi::inactive;
         if (IronsCompat.isLoaded()) {
             repairHook = CustomNpcsAiRepair::check;
             repairCounters = CustomNpcsAiRepair::countersLine;
@@ -78,11 +92,6 @@ public final class CustomNpcsIntegration {
             CustomNpcsActivityState.setCancelCastHook(CasterReconciler::cancelCastForDialog);
         }
 
-        apiBus = NpcAPI.Instance().events();
-        bridge = new CustomNpcsEventBridge(apiBus, repairHook);
-        apiBus.register(bridge);
-        busRegistered = true;
-
         MinecraftForge.EVENT_BUS.register(CustomNpcsActivityState.class);
         DiagnosticContributors.register(new CustomNpcsDiagnostics());
 
@@ -91,20 +100,33 @@ public final class CustomNpcsIntegration {
         }
 
         CustomNpcsCompat.markActivePublicApi();
+        MagicNpcs.LOGGER.info("[magicnpcs] CustomNPCs bridge registered (version {}); it attaches to "
+                        + "the CustomNPCs API event bus when each server starts. Goal repair after an AI "
+                        + "rebuild: {}.",
+                CustomNpcsCompat.detectedVersion(),
+                repairHook != null ? "active" : "inactive (Iron's Spellbooks not detected)");
+    }
 
+    /**
+     * The server-lifetime half: attach a fresh bridge to the CustomNPCs API bus and put the script
+     * surface up. Idempotent, and a no-op when the one-time probe failed.
+     */
+    public static void activate() {
+        if (!probed || busRegistered) {
+            return;
+        }
+        apiBus = NpcAPI.Instance().events();
+        bridge = new CustomNpcsEventBridge(apiBus, repairHook);
+        apiBus.register(bridge);
+        busRegistered = true;
         // The script surface goes up last, and in this order: the API first, then the bridge that
         // executes against it, then the global that hands it to scripts. A script can run on the very
         // tick the world finishes loading, so the global must not exist before what it calls does.
         CustomNpcsScriptBridge.setApi(scriptApi.get());
         CustomNpcsScriptGlobal.install();
-
-        MagicNpcs.LOGGER.info("[magicnpcs] CustomNPCs bridge active on the CustomNPCs API event bus "
-                        + "(version {}). Goal repair after an AI rebuild: {}.",
-                CustomNpcsCompat.detectedVersion(),
-                repairHook != null ? "active" : "inactive (Iron's Spellbooks not detected)");
     }
 
-    /** Take the bridge off CustomNPCs' bus and drop everything it accumulated. */
+    /** Take the bridge off CustomNPCs' bus and drop everything it accumulated. Idempotent. */
     public static void shutdown() {
         if (busRegistered && apiBus != null && bridge != null) {
             apiBus.unregister(bridge);

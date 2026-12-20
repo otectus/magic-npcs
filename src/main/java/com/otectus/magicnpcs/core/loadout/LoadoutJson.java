@@ -68,6 +68,18 @@ public final class LoadoutJson {
      * in 0.6.2 — audit REL-002). Rolled <b>once</b> per NPC and persisted, so a reload never re-rolls it.
      */
     public static final String CASTER_CHANCE = "caster_chance";
+    /** Whether non-operators with edit authority may replace/stop/train an NPC using this loadout (0.9.2). */
+    public static final String ALLOW_TRAINING = "allow_training";
+    /** Explicit recipient family for a spell entry: enemy|self|ally|self_area (0.9.2). */
+    public static final String RECIPIENT = "recipient";
+    /** Maximum ally health ratio (0,1] for ally-healing entries (0.9.2). */
+    public static final String RECIPIENT_HEALTH_AT_MOST = "recipient_health_at_most";
+    /** Maximum ally search radius [1,12] intersected with max_range (0.9.2). */
+    public static final String ALLY_RADIUS = "ally_radius";
+    /** Resident-role-only self support trigger mode (ordinary|injured_recently|wounded_self). */
+    public static final String TRIGGER = "trigger";
+    /** Resident-role-only self health ratio threshold (0,1]. */
+    public static final String SELF_THRESHOLD = "self_threshold";
     public static final String COND_DIMENSIONS = "dimensions";
     public static final String COND_BIOMES = "biomes";
     public static final String COND_DIFFICULTIES = "difficulties";
@@ -122,6 +134,9 @@ public final class LoadoutJson {
         }
         if (loadout.casterChance() != null) {
             o.addProperty(CASTER_CHANCE, loadout.casterChance());
+        }
+        if (loadout.allowTraining()) {
+            o.addProperty(ALLOW_TRAINING, true);
         }
         if (loadout.nativeAttack() != null && loadout.nativeAttack() != NativeAttackPolicy.COEXIST) {
             o.addProperty(NATIVE_ATTACK, loadout.nativeAttack().jsonValue());
@@ -263,6 +278,21 @@ public final class LoadoutJson {
         }
         if (entry.requiredHand() != null && entry.requiredHand() != LoadoutEntry.HandRequirement.EITHER) {
             o.addProperty(REQUIRED_HAND, entry.requiredHand().jsonValue());
+        }
+        if (entry.recipient() != null) {
+            o.addProperty(RECIPIENT, entry.recipient().jsonValue());
+        }
+        if (entry.recipientHealthAtMost() != null) {
+            o.addProperty(RECIPIENT_HEALTH_AT_MOST, entry.recipientHealthAtMost());
+        }
+        if (entry.allyRadius() != null) {
+            o.addProperty(ALLY_RADIUS, entry.allyRadius());
+        }
+        if (entry.residentTrigger() != null && entry.residentTrigger() != LoadoutEntry.ResidentTrigger.ORDINARY) {
+            o.addProperty(TRIGGER, entry.residentTrigger().jsonValue());
+        }
+        if (entry.selfThreshold() != null) {
+            o.addProperty(SELF_THRESHOLD, entry.selfThreshold());
         }
         return o;
     }

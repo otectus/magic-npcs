@@ -2,16 +2,33 @@ package com.otectus.magicnpcs.gametest;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
+import com.otectus.magicnpcs.compat.BridgeStatus;
 import com.otectus.magicnpcs.compat.IronsCompat;
+import com.otectus.magicnpcs.core.SchoolData;
+import com.otectus.magicnpcs.core.adapter.NpcAdapter;
+import com.otectus.magicnpcs.core.adapter.NpcAdapters;
+import com.otectus.magicnpcs.core.assignment.ActorPolicy;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.LoadoutParser;
 import com.otectus.magicnpcs.core.loadout.LoadoutProblem;
 import com.otectus.magicnpcs.core.loadout.LoadoutRecord;
 import com.otectus.magicnpcs.core.loadout.LoadoutSourceTier;
+import com.otectus.magicnpcs.core.persistence.FieldRecords;
+import com.otectus.magicnpcs.core.training.FieldAdvancements;
+import com.otectus.magicnpcs.core.training.LessonAction;
+import com.otectus.magicnpcs.core.training.TrainingCatalog;
 import com.otectus.magicnpcs.integration.irons.IronsCastingTests;
+import com.otectus.magicnpcs.registry.MagicNpcsItems;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -304,7 +321,7 @@ public final class MagicNpcsGameTests {
      * Luminous hypothesis stand-in: a wiped goal selector is detected as no longer intact and a
      * queued reconcile restores exactly one working casting goal.
      */
-    @GameTest(template = "platform", timeoutTicks = 200, required = false)
+    @GameTest(template = "platform", timeoutTicks = 200, required = false, batch = "isolated_goalWipeIsDetectedAndRepairedThroughReconcile")
     public static void goalWipeIsDetectedAndRepairedThroughReconcile(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "goalWipeIsDetectedAndRepairedThroughReconcile")) {
             return;
@@ -331,7 +348,7 @@ public final class MagicNpcsGameTests {
      * a test that is allowed to skip is a test that cannot hold a fix in place. It still self-skips
      * when Iron's is absent, but in a dependency-present run it must pass.
      */
-    @GameTest(template = "platform", timeoutTicks = 100)
+    @GameTest(template = "platform", timeoutTicks = 100, batch = "isolated_existingMobBecomesCasterOnReconcile")
     public static void existingMobBecomesCasterOnReconcile(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "existingMobBecomesCasterOnReconcile")) {
             return;
@@ -340,7 +357,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** A reload must not refill mana or clear cooldowns. */
-    @GameTest(template = "platform", timeoutTicks = 100)
+    @GameTest(template = "platform", timeoutTicks = 100, batch = "isolated_reconcilePreservesManaAndCooldowns")
     public static void reconcilePreservesManaAndCooldowns(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "reconcilePreservesManaAndCooldowns")) {
             return;
@@ -349,7 +366,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** Turning the master switch off stops an already-installed goal, not just future ones. */
-    @GameTest(template = "platform", timeoutTicks = 100)
+    @GameTest(template = "platform", timeoutTicks = 100, batch = "isolated_masterSwitchBlocksInstalledGoal")
     public static void masterSwitchBlocksInstalledGoal(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "masterSwitchBlocksInstalledGoal")) {
             return;
@@ -367,7 +384,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** A pure caster backs away from a target inside its minimum range. */
-    @GameTest(template = "platform", timeoutTicks = 200)
+    @GameTest(template = "platform", timeoutTicks = 200, batch = "isolated_casterKeepsItsDistance")
     public static void casterKeepsItsDistance(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "casterKeepsItsDistance")) {
             return;
@@ -376,7 +393,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** With native_attack=coexist the movement goal stands down — no change for existing worlds. */
-    @GameTest(template = "platform", timeoutTicks = 100)
+    @GameTest(template = "platform", timeoutTicks = 100, batch = "isolated_movementStandsDownWhenNotSuppressed")
     public static void movementStandsDownWhenNotSuppressed(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "movementStandsDownWhenNotSuppressed")) {
             return;
@@ -385,7 +402,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** A caster holds position while channelling, so it does not throw away its own aim. */
-    @GameTest(template = "platform", timeoutTicks = 100)
+    @GameTest(template = "platform", timeoutTicks = 100, batch = "isolated_casterDoesNotMoveWhileChannelling")
     public static void casterDoesNotMoveWhileChannelling(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "casterDoesNotMoveWhileChannelling")) {
             return;
@@ -575,5 +592,235 @@ public final class MagicNpcsGameTests {
             return;
         }
         IronsCastingTests.anAliasAndItsCanonicalFormShareOneCooldown(helper);
+    }
+
+    // --- 0.9.2 standalone, practical care, A20, and MCA positive GameTests ----------------------
+
+    /** Q02/R15: catalog, Field Wrap recipe, conditional Tome recipe, and conditional advancements match runtime. */
+    @GameTest(template = "platform", timeoutTicks = 40)
+    public static void fieldOnlyCatalogAndRecipesLoadCleanly(GameTestHelper helper) {
+        if (!PositiveProfile.requireStandalone(helper, "fieldOnlyCatalogAndRecipesLoadCleanly")) {
+            return;
+        }
+        TrainingCatalog cat = TrainingCatalog.current();
+        if (cat.enabledLessons().size() != 8) {
+            helper.fail("expected 8 enabled lessons, got " + cat.enabledLessons().size());
+            return;
+        }
+        if (cat.allRoles().size() != 6) {
+            helper.fail("expected 6 resident roles, got " + cat.allRoles().size());
+            return;
+        }
+        var recipes = helper.getLevel().getServer().getRecipeManager();
+        if (recipes.byKey(new ResourceLocation("magicnpcs", "field_wrap")).isEmpty()) {
+            helper.fail("missing magicnpcs:field_wrap recipe");
+            return;
+        }
+        boolean hasIrons = IronsCompat.isLoaded();
+        boolean hasVanillaTome = recipes.byKey(new ResourceLocation("magicnpcs", "school_tome")).isPresent();
+        boolean hasIronsTome = recipes.byKey(new ResourceLocation("magicnpcs", "school_tome_irons")).isPresent();
+        if (hasIrons && (!hasIronsTome || hasVanillaTome)) {
+            helper.fail("with Iron's loaded expected school_tome_irons only; irons=" + hasIronsTome + " vanilla=" + hasVanillaTome);
+            return;
+        }
+        if (!hasIrons && (!hasVanillaTome || hasIronsTome)) {
+            helper.fail("without Iron's expected vanilla school_tome only; irons=" + hasIronsTome + " vanilla=" + hasVanillaTome);
+            return;
+        }
+        var advs = helper.getLevel().getServer().getAdvancements();
+        if (advs.getAdvancement(FieldAdvancements.ROOT) == null
+                || advs.getAdvancement(FieldAdvancements.SUPPLY) == null
+                || advs.getAdvancement(FieldAdvancements.TEACH) == null
+                || advs.getAdvancement(FieldAdvancements.RESCUE) == null) {
+            helper.fail("one or more unconditional field advancements missing");
+            return;
+        }
+        boolean hasLearnAdv = advs.getAdvancement(FieldAdvancements.LEARN) != null;
+        boolean hasDefendAdv = advs.getAdvancement(FieldAdvancements.DEFEND) != null;
+        if (hasIrons != hasLearnAdv || hasIrons != hasDefendAdv) {
+            helper.fail("conditional Iron's advancements mismatch: hasIrons=" + hasIrons
+                    + " learn=" + hasLearnAdv + " defend=" + hasDefendAdv);
+            return;
+        }
+        if (!MagicNpcsItems.FIELD_WRAP.isPresent() || !MagicNpcsItems.SCHOOL_TOME.isPresent()) {
+            helper.fail("expected both SCHOOL_TOME and FIELD_WRAP items registered");
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** A20: read-only SchoolData/Loadout/ActorPolicy checks must NEVER allocate ForgeData NBT. */
+    @GameTest(template = "platform", timeoutTicks = 40)
+    public static void readOnlyPolicyChecksNeverCreateForgeData(GameTestHelper helper) {
+        if (!PositiveProfile.requireStandalone(helper, "readOnlyPolicyChecksNeverCreateForgeData")) {
+            return;
+        }
+        Villager v = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 2, 2));
+        v.setAge(0); // adult
+        SchoolData.mode(v);
+        SchoolData.getSchool(v);
+        SchoolData.hasRolled(v);
+        LoadoutManager.peek(v);
+        ActorPolicy.checkEligibility(v, false);
+        if (SchoolData.peekPersistentData(v) != null) {
+            helper.fail("read-only queries created ForgeData NBT on an untouched entity (A20 regression)");
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** Q02/R07: practical First aid heals a calm wounded helper, spends 1 wrap, marks demonstrated, sets cooldown. */
+    @GameTest(template = "platform", timeoutTicks = 100, batch = "fieldCare")
+    public static void practicalFieldCareHealsCalmWoundedHelper(GameTestHelper helper) {
+        if (!PositiveProfile.requireStandalone(helper, "practicalFieldCareHealsCalmWoundedHelper")) {
+            return;
+        }
+        ServerLevel sl = helper.getLevel();
+        Mob v = spawnFieldCareHelper(helper, sl, new BlockPos(2, 2, 2));
+        v.setHealth(8.0F);
+        FieldRecords records = FieldRecords.get(sl);
+        long now = sl.getServer().overworld().getGameTime();
+        FieldRecords.ActorRecord ar = records.getOrCreateActor(v.getUUID(), ActorPolicy.identityDomain(v), sl.getSeed(), now);
+        ar.equipLesson(LessonAction.DRESS_WOUNDS.builtInLessonId(), java.util.UUID.randomUUID());
+        ar.setWrapUses(2);
+        records.markModified();
+
+        helper.succeedWhen(() -> {
+            if (v.getHealth() < 11.5F) {
+                helper.fail("expected First aid to heal helper from 8 HP to >=12 HP, current=" + v.getHealth());
+                return;
+            }
+            if (ar.wrapUses() != 1) {
+                helper.fail("expected 1 wrap remaining after one First aid use, got " + ar.wrapUses());
+                return;
+            }
+            if (!ar.demonstrated()) {
+                helper.fail("expected First aid lesson marked demonstrated after first success");
+                return;
+            }
+            FieldRecords.EconomyRecord econ = records.peekEconomy(v.getUUID());
+            long liveNow = sl.getServer().overworld().getGameTime();
+            if (econ == null || econ.recipientCareRemaining(liveNow) <= 0L) {
+                helper.fail("expected 200-tick shared recipient care cooldown after First aid");
+            }
+        });
+    }
+
+    /** Q02/R07: practical Stop, drop and roll extinguishes a burning helper and spends 1 wrap. */
+    @GameTest(template = "platform", timeoutTicks = 100, batch = "fieldCare")
+    public static void practicalFieldCareExtinguishesBurningVillager(GameTestHelper helper) {
+        if (!PositiveProfile.requireStandalone(helper, "practicalFieldCareExtinguishesBurningVillager")) {
+            return;
+        }
+        ServerLevel sl = helper.getLevel();
+        Mob v = spawnFieldCareHelper(helper, sl, new BlockPos(2, 2, 2));
+        v.setSecondsOnFire(15);
+        FieldRecords records = FieldRecords.get(sl);
+        long now = sl.getServer().overworld().getGameTime();
+        FieldRecords.ActorRecord ar = records.getOrCreateActor(v.getUUID(), ActorPolicy.identityDomain(v), sl.getSeed(), now);
+        ar.equipLesson(LessonAction.PUT_OUT_FLAMES.builtInLessonId(), java.util.UUID.randomUUID());
+        ar.setWrapUses(2);
+        records.markModified();
+
+        helper.succeedWhen(() -> {
+            if (v.isOnFire()) {
+                helper.fail("expected Put out flames to extinguish helper");
+                return;
+            }
+            if (ar.wrapUses() != 1 || !ar.demonstrated()) {
+                helper.fail("expected 1 wrap left and demonstrated=true, got wraps="
+                        + ar.wrapUses() + " demo=" + ar.demonstrated());
+            }
+        });
+    }
+
+    /**
+     * Spawn an eligible adult helper for practical field-care tests: uses {@code mca:female_villager}
+     * directly when MCA Reborn is loaded (since MCA replaces vanilla {@code EntityType.VILLAGER} on join),
+     * or a vanilla adult {@code Villager} otherwise.
+     */
+    private static Mob spawnFieldCareHelper(GameTestHelper helper, ServerLevel sl, BlockPos rel) {
+        EntityType<?> mcaType = BuiltInRegistries.ENTITY_TYPE
+                .getOptional(new ResourceLocation("mca", "female_villager")).orElse(null);
+        if (mcaType != null) {
+            var created = mcaType.create(sl);
+            if (created instanceof Mob m) {
+                if (m instanceof net.minecraft.world.entity.AgeableMob am) {
+                    am.setAge(0);
+                }
+                BlockPos abs = helper.absolutePos(rel);
+                m.setPos(abs.getX() + 0.5, abs.getY(), abs.getZ() + 0.5);
+                sl.addFreshEntity(m);
+                return m;
+            }
+        }
+        Villager v = helper.spawn(EntityType.VILLAGER, rel);
+        v.setAge(0);
+        return v;
+    }
+
+    /** Q23/R10: when MCA Reborn is loaded, McaBinding is operational and McaAdapter pins and protects residents. */
+    @GameTest(template = "platform", timeoutTicks = 60, required = false, batch = "fieldCare")
+    public static void mcaBridgeStatusAndAdapterVerified(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, "mca", "mcaBridgeStatusAndAdapterVerified")) {
+            return;
+        }
+        BridgeStatus status = BridgeStatus.get("mca");
+        if (status == null || !status.isOperational()) {
+            helper.fail("expected operational MCA bridge, got " + status);
+            return;
+        }
+        HostPolicyHooks.McaHook hook = HostPolicyHooks.mca().orElse(null);
+        if (hook == null || !hook.isOperational()) {
+            helper.fail("expected operational McaHook");
+            return;
+        }
+        EntityType<?> mcaType = BuiltInRegistries.ENTITY_TYPE.getOptional(new ResourceLocation("mca", "female_villager"))
+                .orElse(null);
+        if (mcaType == null) {
+            PositiveProfile.missingHostCapability(helper, "mcaBridgeStatusAndAdapterVerified",
+                    "mca:female_villager entity type not registered");
+            return;
+        }
+        var created = mcaType.create(helper.getLevel());
+        if (!(created instanceof Mob resident)) {
+            helper.fail("mca:female_villager did not instantiate a Mob");
+            return;
+        }
+        BlockPos abs = helper.absolutePos(new BlockPos(2, 2, 2));
+        resident.setPos(abs.getX() + 0.5, abs.getY(), abs.getZ() + 0.5);
+        helper.getLevel().addFreshEntity(resident);
+
+        NpcAdapter resolved = NpcAdapters.resolve(resident);
+        if (resolved.priority() < 120 || !resolved.movementPolicy(resident).pinned()) {
+            helper.fail("expected McaAdapter (priority>=120, PINNED) on mca:female_villager, got "
+                    + resolved + " priority=" + resolved.priority());
+            return;
+        }
+        if (!hook.isMcaEntity(resident)) {
+            helper.fail("McaHook.isMcaEntity returned false for real mca:female_villager");
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** Q28/R14: when Runecraft MCA companion mods are loaded, their server-side bridges bind cleanly. */
+    @GameTest(template = "platform", timeoutTicks = 60, required = false, batch = "fieldCare")
+    public static void mcaCompanionsBridgesOperationalVerified(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, "mcamobcompat", "mcaCompanionsBridgesOperationalVerified")) {
+            return;
+        }
+        for (String modId : new String[]{"mcamobcompat", "mcacrime", "mcakingdoms", "mcaactivities"}) {
+            if (!net.minecraftforge.fml.ModList.get().isLoaded(modId)) {
+                continue;
+            }
+            BridgeStatus st = BridgeStatus.get(modId);
+            if (st == null || st.isQuarantined() || st.state() == BridgeStatus.State.ERROR
+                    || st.state() == BridgeStatus.State.UNSUPPORTED) {
+                helper.fail("expected healthy companion bridge for " + modId + ", got " + st);
+                return;
+            }
+        }
+        helper.succeed();
     }
 }

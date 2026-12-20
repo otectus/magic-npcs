@@ -1,0 +1,25 @@
+{
+  "_comment": "Example profession-scoped MCA Reborn cleric loadout (does NOT require mca.allowUnscopedLoadouts). To target both MCA villager sexes, create a paired file for mca:male_villager or use data/<ns>/resident_roles/*.json.",
+  "entity_type": "mca:female_villager",
+  "profession": "minecraft:cleric",
+  "allow_training": true,
+  "native_attack": "yield",
+  "max_mana": 90,
+  "mana_regen": 3,
+  "spells": [
+    {
+      "spell": "irons_spellbooks:blessing_of_life",
+      "role": "support",
+      "recipient": "ally",
+      "recipient_health_at_most": 0.5,
+      "ally_radius": 8,
+      "min_range": 2,
+      "max_range": 8,
+      "safety_radius": 0.5,
+      "level": 1,
+      "weight": 2,
+      "windup": 8,
+      "cooldown": 600
+    }
+  ]
+}

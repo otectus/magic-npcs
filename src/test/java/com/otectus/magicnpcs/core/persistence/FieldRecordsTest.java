@@ -1,0 +1,155 @@
+package com.otectus.magicnpcs.core.persistence;
+
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Unit tests for R08 / A10 / Q15 / Q22: round-trip persistence of player knowledge, social reward
+ * caps, actor seeds/supplies/locks, durable economy cooldowns, saturation cap, future-schema
+ * read-only mode, corrupt-record quarantine, and dead-actor compaction.
+ */
+class FieldRecordsTest {
+
+    private static final ResourceLocation DRESS = new ResourceLocation("magicnpcs", "dress_wounds");
+    private static final ResourceLocation HEAL = new ResourceLocation("irons_spellbooks", "heal");
+    private static final ResourceLocation HOLY = new ResourceLocation("irons_spellbooks", "holy");
+
+    @Test
+    void roundTripPreservesPlayerActorAndEconomyState() {
+        FieldRecords records = new FieldRecords();
+        UUID playerId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        UUID teacherId = UUID.randomUUID();
+
+        FieldRecords.PlayerRecord pr = records.getOrCreatePlayer(playerId);
+        pr.addLearned(DRESS);
+        pr.setAcceptHelp(true);
+        assertTrue(pr.canReceiveSocialHeartAward(teacherId, "second_wind", 1000L));
+        pr.markSocialHeartReceipt(teacherId, "second_wind", 1000L);
+        assertFalse(pr.canReceiveSocialHeartAward(teacherId, "second_wind", 1001L));
+
+        FieldRecords.ActorRecord ar = records.getOrCreateActor(actorId, "mca", 999L, 1000L);
+        ar.setSampledPicks(HOLY, List.of(HEAL));
+        ar.equipLesson(DRESS, playerId);
+        ar.markDemonstrated();
+        ar.setWrapUses(5);
+        ar.recordEdit(playerId, 1000L, 1200L, true);
+
+        FieldRecords.EconomyRecord er = records.getOrCreateEconomy(actorId);
+        er.markInitialized(42.5D);
+        assertTrue(er.startSpellCooldown(HEAL, 1000L, 600L));
+        er.startActionCooldown("dress_wounds", 1000L, 600L);
+        er.startGuardRecovery(1000L, 100L);
+        er.startRecipientCareCooldown(1000L, 200L);
+
+        CompoundTag saved = records.save(new CompoundTag());
+        FieldRecords loaded = FieldRecords.load(saved);
+
+        assertFalse(loaded.isReadOnly());
+        FieldRecords.PlayerRecord lpr = loaded.peekPlayer(playerId);
+        assertNotNull(lpr);
+        assertTrue(lpr.knows(DRESS));
+        assertTrue(lpr.acceptHelp());
+        assertTrue(lpr.hasCreditedAction("second_wind"));
+
+        FieldRecords.ActorRecord lar = loaded.peekActor(actorId);
+        assertNotNull(lar);
+        assertEquals("mca", lar.domain());
+        assertEquals(ar.seed(), lar.seed());
+        assertEquals(List.of(HEAL), lar.sampledPicks(HOLY));
+        assertEquals(DRESS, lar.equippedLesson());
+        assertTrue(lar.demonstrated());
+        assertEquals(5, lar.wrapUses());
+        assertEquals(playerId, lar.changeLockOwner());
+
+        FieldRecords.EconomyRecord ler = loaded.peekEconomy(actorId);
+        assertNotNull(ler);
+        assertTrue(ler.initialized());
+        assertEquals(42.5D, ler.lastManagedMana(), 1e-6);
+        assertEquals(500L, ler.spellCooldownRemaining(HEAL, 1100L));
+        assertEquals(0L, ler.spellCooldownRemaining(HEAL, 1600L));
+        assertEquals(500L, ler.actionCooldownRemaining("dress_wounds", 1100L));
+    }
+
+    @Test
+    void socialHeartAwardRespectsPairWindowAndGlobalCapOfTwoPer24000Ticks() {
+        FieldRecords records = new FieldRecords();
+        FieldRecords.PlayerRecord pr = records.getOrCreatePlayer(UUID.randomUUID());
+        UUID t1 = UUID.randomUUID();
+        UUID t2 = UUID.randomUUID();
+        UUID t3 = UUID.randomUUID();
+
+        // Teacher 1 awards action A at tick 100
+        assertTrue(pr.canReceiveSocialHeartAward(t1, "second_wind", 100L));
+        pr.markSocialHeartReceipt(t1, "second_wind", 100L);
+        // Same teacher blocked within 24,000t even for a new action B
+        assertFalse(pr.canReceiveSocialHeartAward(t1, "bark_guard", 200L));
+        // Different teacher 2 can award action B at tick 200 (2nd global award in window)
+        assertTrue(pr.canReceiveSocialHeartAward(t2, "bark_guard", 200L));
+        pr.markSocialHeartReceipt(t2, "bark_guard", 200L);
+        // Global cap of 2 in 24,000t blocks teacher 3 for action C at tick 300
+        assertFalse(pr.canReceiveSocialHeartAward(t3, "helping_hand", 300L));
+        // After 24,000t since tick 100 (tick 24,100), one global slot opens for teacher 3
+        assertTrue(pr.canReceiveSocialHeartAward(t3, "helping_hand", 24_100L));
+    }
+
+    @Test
+    void economySaturationRefusesNovelSpellAt256LiveEntries() {
+        FieldRecords records = new FieldRecords();
+        FieldRecords.EconomyRecord er = records.getOrCreateEconomy(UUID.randomUUID());
+        for (int i = 0; i < FieldRecords.MAX_SPELL_DEADLINES; i++) {
+            assertTrue(er.startSpellCooldown(new ResourceLocation("test", "spell_" + i), 100L, 500L));
+        }
+        ResourceLocation novel = new ResourceLocation("test", "overflow");
+        assertTrue(er.isSaturatedForNewSpell(novel, 150L));
+        assertFalse(er.startSpellCooldown(novel, 150L, 500L));
+        // Once expired at tick 700, pruning frees capacity.
+        assertFalse(er.isSaturatedForNewSpell(novel, 700L));
+        assertTrue(er.startSpellCooldown(novel, 700L, 500L));
+    }
+
+    @Test
+    void futureSchemaOpensReadOnlyAndCorruptEntryIsQuarantined() {
+        CompoundTag future = new CompoundTag();
+        future.putInt("schema", FieldRecords.SCHEMA_VERSION + 1);
+        ListTag badActors = new ListTag();
+        badActors.add(new CompoundTag()); // missing UUID -> corrupt
+        future.put("actors", badActors);
+
+        FieldRecords loaded = FieldRecords.load(future);
+        assertTrue(loaded.isReadOnly());
+        assertEquals(1, loaded.quarantinedCount());
+        assertEquals(0, loaded.actorCount());
+    }
+
+    @Test
+    void compactionPrunesDeadOrdinaryActorsButRetainsMcaDormantHistory() {
+        FieldRecords records = new FieldRecords();
+        UUID vanillaId = UUID.randomUUID();
+        UUID mcaId = UUID.randomUUID();
+        UUID mcaQualifiedId = UUID.randomUUID();
+
+        FieldRecords.ActorRecord v = records.getOrCreateActor(vanillaId, "vanilla", 1L, 100L);
+        v.setConfirmedDeadAt(100L);
+        FieldRecords.ActorRecord m = records.getOrCreateActor(mcaId, "mca", 1L, 100L);
+        m.setConfirmedDeadAt(100L);
+        FieldRecords.ActorRecord mq = records.getOrCreateActor(mcaQualifiedId, "mca_resident:mca:male_villager", 1L, 100L);
+        mq.setConfirmedDeadAt(100L);
+
+        records.compactBatch(100L + FieldRecords.DEAD_ORDINARY_PRUNE_TICKS);
+        assertNull(records.peekActor(vanillaId), "confirmed dead ordinary actor past 24,000t should prune");
+        assertNotNull(records.peekActor(mcaId), "MCA dormant history must be retained for verified revival");
+        assertNotNull(records.peekActor(mcaQualifiedId), "MCA identity-domain dormant history must be retained for verified revival");
+    }
+}

@@ -1,56 +1,76 @@
 package com.otectus.magicnpcs.integration.irons;
 
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
+import com.otectus.magicnpcs.core.SchoolData;
+import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
+import com.otectus.magicnpcs.core.assignment.ActorPolicy;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.caster.ActionLease;
+import com.otectus.magicnpcs.core.caster.CastIntent;
 import com.otectus.magicnpcs.core.caster.FrameworkEligibility;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.RecipientPolicy;
+import com.otectus.magicnpcs.core.loadout.LoadoutEntry;
+import com.otectus.magicnpcs.core.persistence.FieldRecords;
+import com.otectus.magicnpcs.core.runtime.ServerContext;
+import com.otectus.magicnpcs.core.training.RecipientEligibility;
+import com.otectus.magicnpcs.core.util.LineOfFire;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /**
- * The mandatory part of "may this cast happen", asked the same way whoever is asking.
+ * Single side-effect-free mandatory validation policy shared across AI, detached scripts, Easy NPC
+ * actions, and CustomNPCs (R04, R05, A06, A07).
  *
- * <p>Through 0.9.0 each entry point applied its own subset. The AI goal checked relationship, range
- * and line of sight; the CustomNPCs script API checked that the target UUID named a living entity in
- * the same level and then delegated; Easy NPC filtered candidates but could still pass {@code null};
- * the detached driver re-checked only that its caster was still there. So a scripted cast could do
- * things the same NPC's own AI would have refused (roadmap MN-003).
- *
- * <p><b>Side-effect free, deliberately.</b> Readiness is asked in places that must not commit to
- * anything — a {@code canCast} query, a diagnostic table, a decision that is then vetoed. So this
- * prepares no spell, creates no managed state ({@link ManagedCasterState#peek} only), spends nothing,
- * publishes no event and consumes no RNG. Anything that must happen exactly once at acceptance stays
- * in {@link MobCastSession}.
- *
- * <p>What it does <em>not</em> do is police the discretionary half: weighted selection, cast chance,
- * wind-up and per-entry conditions stay in {@link NpcSpellAttackGoal}, because an explicit scripted
- * cast is meant to bypass them. This is the floor every caller shares, not the AI's policy.
+ * <p>Checks master switch, Peaceful difficulty, actor eligibility/framework/proxy/custody/surrender,
+ * spell allow-list & capability, recipient policy, support-vs-attack adapter permission
+ * ({@code canSupportCastNow} vs {@code canCastNow}), global focus & per-entry required held item,
+ * recipient eligibility/range/LOS/corridor/area clearance, durable + in-memory canonical cooldowns,
+ * and mana affordability. Writes zero NBT, creates zero state, spends nothing, consumes zero RNG.
  */
 public final class CastRequestValidator {
 
+    /** Detached author-only attack max range when no installed entry supplies one (§7 R04). */
+    public static final double DETACHED_MAX_RANGE = 24.0D;
+
     private CastRequestValidator() {}
 
-    /** Why a request is refused. Stable names: commands, scripts and tests key off these. */
+    /** Why a request is refused. Existing enum names are preserved for commands, scripts, and tests. */
     public enum Problem {
-        /** No problem found. */
         NONE("the request is valid"),
         SPELL_UNKNOWN("no spell is registered under that id"),
         NOT_SERVER_SIDE("casting was requested on the client"),
-        CASTER_UNAVAILABLE("the caster is dead, removed, or has its AI disabled"),
+        CASTER_UNAVAILABLE("the caster is dead, removed, sleeping, or has its AI disabled"),
         FRAMEWORK_UNSUPPORTED("the NPC's own mod is at a build this bridge does not support"),
         FRAMEWORK_UNAVAILABLE("the NPC's own mod is installed but its bridge is not running"),
         FRAMEWORK_DISABLED("the integration for the NPC's own mod is switched off"),
         SPELL_BLACKLISTED("the spell is excluded by spells.spellBlacklist / spellWhitelist"),
         NOT_CASTABLE_BY_MOB("no verified mob-cast strategy for this spell"),
-        CASTER_BUSY("the caster is already channelling a spell"),
+        CASTER_BUSY("the caster is already channelling a spell or performing another action"),
         ACTIVITY_REFUSED("the NPC's own mod says it may not act right now"),
         NEEDS_TARGET("the spell needs a target entity and none was supplied"),
         TARGET_INVALID("the target is dead, removed, or not in the caster's level"),
         TARGET_IS_CASTER("the caster was given as its own offensive target"),
-        TARGET_PROTECTED("the target is an ally the caster must not cast at"),
+        TARGET_PROTECTED("the target is protected or not an eligible recipient"),
         TARGET_NOT_VISIBLE("the target is not in line of sight"),
         ON_COOLDOWN("the spell is still resting"),
-        INSUFFICIENT_MANA("the caster cannot afford the spell");
+        INSUFFICIENT_MANA("the caster cannot afford the spell"),
+        MASTER_DISABLED("general.enableSpellcasting is false"),
+        FOCUS_MISSING("a required spell focus or held item is missing"),
+        OUT_OF_RANGE("the recipient is outside the spell's legal range"),
+        LANE_BLOCKED("a protected bystander or conflicting occupant is in the way"),
+        RECIPIENT_INCOMPATIBLE("the spell's recipient mode is not permitted for this cast"),
+        COOLDOWN_SATURATED("the caster's live cooldown ledger is saturated");
 
         private final String description;
 
@@ -63,18 +83,13 @@ public final class CastRequestValidator {
         }
     }
 
-    /**
-     * @param detail extra context — the remaining cooldown, the unsupported build — or {@code null}
-     */
     public record Verdict(Problem problem, String detail) {
-
         private static final Verdict OK = new Verdict(Problem.NONE, null);
 
         public boolean ok() {
             return problem == Problem.NONE;
         }
 
-        /** A one-line explanation for a command, a script result or a debug log. */
         public String describe() {
             return problem.description() + (detail == null ? "" : " — " + detail);
         }
@@ -88,27 +103,38 @@ public final class CastRequestValidator {
         return new Verdict(problem, detail);
     }
 
-    /**
-     * Run every mandatory check, in the cheapest-first order that also makes the first refusal the
-     * most informative one.
-     *
-     * @param request the normalised request; {@code null} means the spell id did not resolve
-     */
+    /** Full mandatory check for initial cast admission (Decide phase, §7 R04). */
     public static Verdict validate(CastRequest request) {
+        return validate(request, null, false);
+    }
+
+    /**
+     * Validate with an optional already-held {@link ActionLease.Token} (e.g. when advancing from
+     * wind-up into acceptance on the same reservation) and {@code releaseSubsetOnly} for live
+     * continuation/pulse revalidation (§7 R04 step 5: do NOT re-check spent mana or own cooldown!).
+     */
+    public static Verdict validate(CastRequest request, ActionLease.Token heldLease,
+                                   boolean releaseSubsetOnly) {
         if (request == null) {
-            return no(Problem.SPELL_UNKNOWN,
-                    "run /magicnpcs spells to list the ids this build accepts");
+            return no(Problem.SPELL_UNKNOWN, "run /magicnpcs spells to list the ids this build accepts");
         }
         Mob caster = request.caster();
-        if (caster.level().isClientSide()) {
+        if (caster == null || caster.level().isClientSide()) {
             return no(Problem.NOT_SERVER_SIDE, null);
         }
-        if (!caster.isAlive() || caster.isRemoved() || caster.isNoAi()) {
+        if (!MagicNpcsConfig.spellcastingEnabled()) {
+            return no(Problem.MASTER_DISABLED, null);
+        }
+        if (MagicNpcsConfig.PEACEFUL_DISABLES_CASTING.get()
+                && caster.level().getDifficulty() == Difficulty.PEACEFUL) {
+            return no(Problem.ACTIVITY_REFUSED, "difficulty is Peaceful");
+        }
+        if (!caster.isAlive() || caster.isRemoved() || caster.isDeadOrDying()
+                || caster.isNoAi() || caster.isSleeping()) {
             return no(Problem.CASTER_UNAVAILABLE, null);
         }
 
-        // The framework gate first, and before anything is read off the spell: an NPC whose own mod is
-        // at an unsupported build must not be managed at all, whatever it was asked to cast (MN-002).
+        // Exact framework pin first (preserves MN-002 exact Problem codes).
         FrameworkEligibility.Verdict framework = FrameworkEligibility.check(caster);
         if (!framework.allowed()) {
             return switch (framework.decision()) {
@@ -118,27 +144,84 @@ public final class CastRequestValidator {
             };
         }
 
+        // Hard actor eligibility: disabledEntityTypes, compat.mca=false, proxies, custody, native IMagicEntity.
+        ActorPolicy.EligibilityVerdict elig = ActorPolicy.checkEligibility(caster, true);
+        if (!elig.allowed()) {
+            return no(Problem.ACTIVITY_REFUSED, elig.detail());
+        }
+
+        // Surrender truce check (Mob Compatibility §9 R14: a truce holder cannot attack!).
+        if (request.intent() == CastIntent.ATTACK
+                && HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(caster) || h.isCalmlySurrendered(caster)).orElse(false)) {
+            return no(Problem.ACTIVITY_REFUSED, "caster is currently surrendered under a truce");
+        }
+
         if (!IronsBridge.isAllowedSpell(request.spell())) {
             return no(Problem.SPELL_BLACKLISTED, request.describe());
         }
         if (!SpellCompat.castableByMob(request.spell())) {
             return no(Problem.NOT_CASTABLE_BY_MOB, SpellCompat.unsupportedReason(request.spell()));
         }
-        if (!NpcAdapters.resolve(caster).canCastNow(caster)) {
+
+        // Reservation check (only when we don't already own the lease).
+        if (!releaseSubsetOnly) {
+            ServerContext ctx = ServerContext.current();
+            if (ctx != null) {
+                long now = ctx.overworldGameTime();
+                if (heldLease == null && ctx.leases().isBusy(caster.getUUID(), now)) {
+                    return no(Problem.CASTER_BUSY, null);
+                }
+            }
+        }
+
+        // Adapter activity check: support intents use canSupportCastNow, attacks use canCastNow (A07!).
+        NpcAdapter adapter = NpcAdapters.resolve(caster);
+        boolean supportIntent = request.intent().isSupport();
+        if (supportIntent ? !adapter.canSupportCastNow(caster) : !adapter.canCastNow(caster)) {
             return no(Problem.ACTIVITY_REFUSED, null);
         }
 
-        Verdict recipient = validateRecipient(request);
+        // Global spell focus & per-entry required held item on BOTH AI and detached paths (A07!).
+        Verdict focus = validateFocusAndRequiredItem(caster, request);
+        if (!focus.ok()) {
+            return focus;
+        }
+
+        // Recipient, range, LOS, and corridor/area clearance (A06 / A07 / R05).
+        Verdict recipient = validateRecipientAndSafety(caster, request, adapter, releaseSubsetOnly);
         if (!recipient.ok()) {
             return recipient;
         }
 
+        if (releaseSubsetOnly) {
+            return ok();
+        }
+
+        // Canonical cooldown (both in-memory and durable FieldRecords) + saturation + guard recovery + mana.
+        long now = ManagedCasterState.gameTime(caster);
         ManagedCasterState state = ManagedCasterState.peek(caster);
-        if (state != null) {
-            long remaining = state.cooldownRemaining(request.canonicalId(), caster);
-            if (remaining > 0) {
-                return no(Problem.ON_COOLDOWN, remaining + " ticks left");
+        long rem = state != null ? state.cooldownRemaining(request.canonicalId(), now) : 0L;
+        if (caster.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null) {
+                FieldRecords.EconomyRecord econ = records.peekEconomy(caster.getUUID());
+                if (econ != null) {
+                    rem = Math.max(rem, econ.spellCooldownRemaining(request.canonicalId(), now));
+                    if (request.activeLessonActionKey() != null) {
+                        rem = Math.max(rem, econ.actionCooldownRemaining(request.activeLessonActionKey(), now));
+                    }
+                    if (request.intent() == CastIntent.ATTACK
+                            && ActorPolicy.classify(caster) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+                        rem = Math.max(rem, econ.guardRecoveryRemaining(now));
+                    }
+                    if (rem == 0L && econ.isSaturatedForNewSpell(request.canonicalId(), now)) {
+                        return no(Problem.COOLDOWN_SATURATED, "256 live cooldown deadlines reached");
+                    }
+                }
             }
+        }
+        if (rem > 0L) {
+            return no(Problem.ON_COOLDOWN, rem + " ticks left");
         }
         if (!IronsBridge.canAfford(caster, request.spell(), request.level())) {
             return no(Problem.INSUFFICIENT_MANA, null);
@@ -146,34 +229,191 @@ public final class CastRequestValidator {
         return ok();
     }
 
-    /**
-     * The target policy every caller shares: identity, world, liveness and relationship.
-     *
-     * <p>A genuine self-cast is not made to invent a recipient — a support spell with no target is
-     * the normal out-of-combat case. What is refused is an <em>offensive</em> request with no
-     * recipient, and a recipient the caster is not allowed to attack.
-     */
-    private static Verdict validateRecipient(CastRequest request) {
-        LivingEntity target = request.target();
-        Mob caster = request.caster();
-        boolean needsTarget = SpellCompat.requiresTargetEntity(request.spell());
-        if (target == null) {
-            return needsTarget ? no(Problem.NEEDS_TARGET, request.describe()) : ok();
+    /** Check global focus requirement AND per-entry required held item (A07 parity). */
+    public static Verdict validateFocusAndRequiredItem(Mob caster, CastRequest request) {
+        if (MagicNpcsConfig.REQUIRE_SPELL_FOCUS.get() && !IronsBridge.holdsSpellFocus(caster)) {
+            boolean satisfiedBySchool = false;
+            if (MagicNpcsConfig.SCHOOLS_SCHOOL_AWARE_FOCUS.get()) {
+                ResourceLocation school = SchoolData.getSchool(caster);
+                if (school != null && IronsBridge.holdsSchoolFocus(caster, school)) {
+                    satisfiedBySchool = true;
+                }
+            }
+            if (!satisfiedBySchool) {
+                return no(Problem.FOCUS_MISSING, "equipment.requireSpellFocus requires #magicnpcs:spell_focuses");
+            }
         }
-        if (target == caster) {
-            // A self-cast is expressed by passing no target at all. Passing the caster as its own
-            // offensive recipient is a malformed request, not a support cast.
-            return no(Problem.TARGET_IS_CASTER, null);
+        LoadoutEntry entry = request.entry();
+        if (entry == null) {
+            // Detached cast referencing an installed entry inherits its mandatory held-item rule (§7 R04).
+            NpcSpellAttackGoal goal = CasterReconciler.findSpellGoal(caster);
+            if (goal != null) {
+                entry = goal.findInstalledEntry(request.canonicalId());
+            }
         }
-        if (!target.isAlive() || target.isRemoved() || target.level() != caster.level()) {
-            return no(Problem.TARGET_INVALID, null);
-        }
-        if (!NpcAdapters.resolve(caster).canCastAt(caster, target)) {
-            return no(Problem.TARGET_PROTECTED, null);
-        }
-        if (MagicNpcsConfig.REQUIRE_LINE_OF_SIGHT.get() && !caster.getSensing().hasLineOfSight(target)) {
-            return no(Problem.TARGET_NOT_VISIBLE, null);
+        if (entry != null && entry.requireHeldItem() && !holdsRequiredItem(caster, entry)) {
+            return no(Problem.FOCUS_MISSING, "spell entry requires held item");
         }
         return ok();
+    }
+
+    public static boolean holdsRequiredItem(Mob mob, LoadoutEntry entry) {
+        if (!entry.requireHeldItem()) {
+            return true;
+        }
+        return switch (entry.requiredHand()) {
+            case MAIN -> matchesRequirement(mob.getItemInHand(InteractionHand.MAIN_HAND), entry);
+            case OFF -> matchesRequirement(mob.getItemInHand(InteractionHand.OFF_HAND), entry);
+            case EITHER -> matchesRequirement(mob.getItemInHand(InteractionHand.MAIN_HAND), entry)
+                    || matchesRequirement(mob.getItemInHand(InteractionHand.OFF_HAND), entry);
+        };
+    }
+
+    private static boolean matchesRequirement(ItemStack stack, LoadoutEntry entry) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        if (entry.requiredItems().isEmpty()) {
+            return stack.is(IronsBridge.SPELL_FOCUSES);
+        }
+        for (String ref : entry.requiredItems()) {
+            if (ref.startsWith("#")) {
+                ResourceLocation tagId = ResourceLocation.tryParse(ref.substring(1));
+                if (tagId != null && stack.is(TagKey.create(Registries.ITEM, tagId))) {
+                    return true;
+                }
+            } else {
+                ResourceLocation itemId = ResourceLocation.tryParse(ref);
+                Item item = itemId == null ? null : BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
+                if (item != null && stack.is(item)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Verdict validateRecipientAndSafety(Mob caster, CastRequest request,
+                                                      NpcAdapter adapter, boolean releaseSubsetOnly) {
+        CastIntent intent = request.intent();
+        LivingEntity target = request.recipient();
+        RecipientPolicy.Rule policyRule = RecipientPolicy.ruleFor(request.canonicalId());
+
+        return switch (intent) {
+            case SELF -> {
+                // Reject targetless offensive spells or ally-only spells invoked as SELF (R04/R05).
+                if (policyRule.classification() == RecipientPolicy.Classification.ALLY_ENTITY
+                        || policyRule.classification() == RecipientPolicy.Classification.ALLY_AREA_FIELD) {
+                    yield no(Problem.RECIPIENT_INCOMPATIBLE, request.canonicalId() + " requires an eligible ally");
+                }
+                if (SpellCompat.requiresTargetEntity(request.spell())
+                        && policyRule.classification() == RecipientPolicy.Classification.UNREVIEWED) {
+                    yield no(Problem.NEEDS_TARGET, request.describe());
+                }
+                yield ok();
+            }
+            case SELF_AREA -> {
+                double areaRadius = policyRule.conservativeAreaRadius() > 0.0D
+                        ? policyRule.conservativeAreaRadius() : Math.max(4.0D, request.clearanceRadius());
+                if (!LineOfFire.isAreaClearForSupport(caster, caster, areaRadius, adapter)) {
+                    yield no(Problem.LANE_BLOCKED, "conflicting occupant inside self-area radius " + areaRadius);
+                }
+                yield ok();
+            }
+            case ALLY -> {
+                if (target == null) {
+                    yield no(Problem.NEEDS_TARGET, "ally support spell requires an eligible ally recipient");
+                }
+                if (target == caster) {
+                    yield no(Problem.RECIPIENT_INCOMPATIBLE, "ally-only cast cannot target self");
+                }
+                if (!target.isAlive() || target.isRemoved() || target.level() != caster.level()) {
+                    yield no(Problem.TARGET_INVALID, null);
+                }
+                RecipientEligibility.CareKind careKind =
+                        policyRule.classification() == RecipientPolicy.Classification.SELF_OR_EXPLICIT_ALLY
+                                ? RecipientEligibility.CareKind.ALLY_BUFF_SPELL
+                                : RecipientEligibility.CareKind.ALLY_HEAL_SPELL;
+                if (!RecipientEligibility.isEligibleRecipient(caster, target, careKind, false)) {
+                    yield no(Problem.TARGET_PROTECTED, "recipient does not satisfy positive ally eligibility");
+                }
+                // Check range bounds on ally spells
+                LoadoutEntry entry = request.entry();
+                if (entry != null) {
+                    double d2 = caster.distanceToSqr(target);
+                    double maxR = entry.effectiveAllyRadius();
+                    if (d2 > maxR * maxR || (!releaseSubsetOnly && d2 < entry.minRange() * entry.minRange())) {
+                        yield no(Problem.OUT_OF_RANGE, "ally outside legal range");
+                    }
+                }
+                if (!caster.getSensing().hasLineOfSight(target)) {
+                    yield no(Problem.TARGET_NOT_VISIBLE, null);
+                }
+                if (policyRule.classification() == RecipientPolicy.Classification.ALLY_AREA_FIELD) {
+                    double fieldRadius = policyRule.conservativeAreaRadius() > 0.0D
+                            ? policyRule.conservativeAreaRadius() : 4.0D;
+                    if (!LineOfFire.isAreaClearForSupport(caster, target, fieldRadius, adapter)) {
+                        yield no(Problem.LANE_BLOCKED, "ally healing field has conflicting occupants");
+                    }
+                }
+                yield ok();
+            }
+            case ATTACK -> {
+                if (target == null) {
+                    yield no(Problem.NEEDS_TARGET, request.describe());
+                }
+                if (target == caster) {
+                    yield no(Problem.TARGET_IS_CASTER, null);
+                }
+                if (!target.isAlive() || target.isRemoved() || target.level() != caster.level()) {
+                    yield no(Problem.TARGET_INVALID, null);
+                }
+                // Surrendered target veto (Mob Compatibility §9 R14).
+                if (HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(target) || h.isCalmlySurrendered(target) || h.isProxy(target)).orElse(false)) {
+                    yield no(Problem.TARGET_PROTECTED, "target is surrendered or a proxy");
+                }
+                if (!adapter.canCastAt(caster, target)) {
+                    yield no(Problem.TARGET_PROTECTED, null);
+                }
+                // Range bounds (inherited from installed entry, or 0..24 for author-only detached attacks, §7 R04).
+                LoadoutEntry entry = request.entry();
+                if (entry == null && request.source() != com.otectus.magicnpcs.api.event.MagicNpcCastEvent.CastSource.AI) {
+                    NpcSpellAttackGoal goal = CasterReconciler.findSpellGoal(caster);
+                    if (goal != null) {
+                        entry = goal.findInstalledEntry(request.canonicalId());
+                    }
+                }
+                double d2 = caster.distanceToSqr(target);
+                if (entry != null) {
+                    if (d2 > entry.maxRange() * entry.maxRange()
+                            || (!releaseSubsetOnly && d2 < entry.minRange() * entry.minRange())) {
+                        yield no(Problem.OUT_OF_RANGE, "target outside entry range");
+                    }
+                } else if (d2 > DETACHED_MAX_RANGE * DETACHED_MAX_RANGE) {
+                    yield no(Problem.OUT_OF_RANGE, "target beyond 24-block detached attack limit");
+                }
+                if (MagicNpcsConfig.REQUIRE_LINE_OF_SIGHT.get() && !caster.getSensing().hasLineOfSight(target)) {
+                    yield no(Problem.TARGET_NOT_VISIBLE, null);
+                }
+                // Friendly-fire corridor / blast clearance at BOTH selection/acceptance AND release (A07 / R05).
+                boolean checkClearance = MagicNpcsConfig.FRIENDLY_FIRE_CHECK.get()
+                        && (adapter.tracksAllies() || MagicNpcsConfig.PROTECT_BYSTANDERS.get()
+                        || ActorPolicy.classify(caster) == ActorPolicy.SubjectClass.MCA_RESIDENT
+                        || ActorPolicy.classify(caster) == ActorPolicy.SubjectClass.VANILLA_VILLAGER
+                        || ActorPolicy.classify(caster) == ActorPolicy.SubjectClass.RECRUIT);
+                if (checkClearance) {
+                    double safetyR = entry != null ? entry.safetyRadius()
+                            : Math.max(CastRequest.DEFAULT_DETACHED_CLEARANCE, request.clearanceRadius());
+                    LineOfFire.Geometry geom = SpellCompat.geometryOf(request.spell());
+                    LineOfFire.Scan scan = LineOfFire.scan(caster, target, safetyR, adapter);
+                    if (!scan.clearAt(safetyR, geom)) {
+                        yield no(Problem.LANE_BLOCKED, scan.overflowed()
+                                ? "safety clearance query exceeded 64-entity cap"
+                                : "protected ally or bystander in firing lane");
+                    }
+                }
+                yield ok();
+            }
+        };
     }
 }

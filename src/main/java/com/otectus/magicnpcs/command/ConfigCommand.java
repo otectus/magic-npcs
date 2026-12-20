@@ -202,6 +202,29 @@ public final class ConfigCommand {
                 MagicNpcsConfig.SCHOOLS_COMMAND_ENABLED.get() + " / "
                         + MagicNpcsConfig.SCHOOLS_ITEM_ENABLED.get(), ChatFormatting.WHITE);
 
+        // --- field lessons & MCA ---------------------------------------------------------------
+        header(src, "field lessons, MCA & performance");
+        row(src, "field.enabled / practicalCare / magicalLessons / independentStudy",
+                MagicNpcsConfig.fieldEnabled() + " / " + MagicNpcsConfig.fieldPracticalCare()
+                        + " / " + MagicNpcsConfig.fieldMagicalLessons() + " / "
+                        + MagicNpcsConfig.fieldIndependentStudy(), ChatFormatting.WHITE);
+        row(src, "field.supplyLimit / changeLockTicks",
+                MagicNpcsConfig.fieldSupplyLimit() + " / " + MagicNpcsConfig.fieldChangeLockTicks(),
+                ChatFormatting.WHITE);
+        row(src, "mca.autoRoles / mentors / neighborAid / socialFeedback / buildingBenefits",
+                MagicNpcsConfig.mcaAutoRoles() + " / " + MagicNpcsConfig.mcaMentors()
+                        + " / " + MagicNpcsConfig.mcaNeighborAid() + " / "
+                        + MagicNpcsConfig.mcaSocialFeedback() + " / "
+                        + MagicNpcsConfig.mcaBuildingBenefits(), ChatFormatting.WHITE);
+        row(src, "performance.discoverPerTick / aidScansPerTick",
+                MagicNpcsConfig.discoverPerTick() + " / " + MagicNpcsConfig.aidScansPerTick(),
+                ChatFormatting.WHITE);
+        for (com.otectus.magicnpcs.compat.BridgeStatus bs : com.otectus.magicnpcs.compat.BridgeStatus.all().values()) {
+            ChatFormatting c = bs.isOperational() ? ChatFormatting.GREEN
+                    : (bs.isQuarantined() ? ChatFormatting.RED : ChatFormatting.DARK_GRAY);
+            row(src, "  bridge[" + bs.modId() + "]", bs.describe(), c);
+        }
+
         // --- recruits --------------------------------------------------------------------------
         header(src, "recruits");
         row(src, "recruits.enabled", String.valueOf(MagicNpcsConfig.RECRUITS_INTEGRATION_ENABLED.get()),

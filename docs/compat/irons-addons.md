@@ -106,11 +106,10 @@ A non-empty whitelist without wildcards still excludes spells from `spells.trust
 
 ## SUPPORT spell classification and addon spells
 
-The `role: support` classification (self-cast heals/buffs) is determined by checking `spells.supportSpellIds` first, then filtering out `TARGET_ENTITY` spells, then matching keywords in the spell name. The process is namespace-agnostic, so addon SUPPORT spells work as long as they either:
+The `role: support` classification (`SchoolSpellPool.isSupport`, self-cast heals/buffs) checks `schools.supportSpellIds` first; otherwise `SpellCompat.requiresTargetEntity(spell)` must be **`false`** (a self-cast cannot supply a target entity!), **and** the spell's name must contain one of the 8 keywords (`heal`, `cure`, `blessing`, `regen`, `haste`, `shield`, `ward`, `fortify`). Addon `SUPPORT` spells work automatically when they either:
 
-1. List themselves in `spells.supportSpellIds`, or
-2. Have `TARGET_ENTITY` capability set in a manifest, config override, or namespace trust, or
-3. Have a name matching support keywords (heal, cure, bless, shield, protect, etc.)
+1. Are listed in `schools.supportSpellIds`, or
+2. Have a capability where `requiresTargetEntity(spell)` is `false` (for example `DIRECT` or `TARGET_AREA` in a manifest, config override, or namespace trust) **and** a spell name matching one of those 8 keywords (`heal`, `cure`, `blessing`, `regen`, `haste`, `shield`, `ward`, `fortify`).
 
 ## Auditing add-on spells: offline and in-game
 
@@ -162,7 +161,7 @@ After drafting a manifest, test it in-game with no spell effects:
 | **EXCEPTION** | Iron's threw an uncaught exception during resolution or pre-cast check. A bug; report with the exception details. |
 | **REFUSED** / **LIFECYCLE_COMPLETED** / **CANCELLED** / **TIMEOUT** | Outcomes from CAST mode only (see below). |
 
-**CAST mode (opt-in):** `/magicnpcs audit spells [namespace] cast` actually runs each spell through a full `MobCastSession` on spawned dummy casters. Records mana and nearby-entity deltas, flags `NO_OBSERVABLE_EFFECT` when mana is spent but nothing changed, and catches lifecycle shortcuts (spell completion or cancellation before ticks expire). Slower and has real side effects (particles, sounds, summons on dummies until cleanup), but answers "does the spell actually run". Report written to `<gamedir>/magicnpcs/audit-spells-<timestamp>.json` with table `id | provenance | cast type | mana | outcome | manaD | entD | detail` and per-outcome/per-namespace counts.
+**CAST mode (opt-in):** `/magicnpcs audit spells [namespace] cast` actually runs each spell through a full `MobCastSession` on spawned dummy casters. Records mana and nearby-entity deltas, flags `NO_OBSERVABLE_EFFECT` when mana is spent but nothing changed, and catches lifecycle shortcuts (spell completion or cancellation before ticks expire). Slower and has real side effects (particles, sounds, summons on dummies until cleanup), but answers "does the spell actually run". Reports are written to `<gamedir>/magicnpcs/audit-spells-<timestamp>.txt` and `<gamedir>/magicnpcs/audit-spells-<timestamp>.json` with table `id | provenance | cast type | mana | outcome | manaD | entD | detail` and per-outcome/per-namespace counts.
 
 **Facing and raycast:** Iron's `Utils.preCastTargetHelper` raycasts along the caster's current facing. A target spell refusing a caster that has not turned toward its target yet is often a false refusal (SPI-001). The audit probes with `MobCastSession.prepare`, which snaps facing before the pre-cast check, so you will see OK for target spells that were previously PRECAST_REFUSED due to the facing snap being missed elsewhere. See `CasterFacing.snap` in the codebase.
 
@@ -245,5 +244,4 @@ In the test instance for this release:
 ## Further reading
 
 - [Magic NPCs loadout guide](../loadouts/README.md) — how to define a caster
-- The diagnostic commands (`/magicnpcs why`, `/magicnpcs validate`, `/magicnpcs spells`, etc.) are described in the [README's diagnosing section](../../README.md#13-diagnosing-a-mob-that-isnt-casting).
-- [ADR 0012: Layered spell support](../decisions/0012-layered-spell-support-and-empirical-audit.md)
+- The diagnostic commands (`/magicnpcs why`, `/magicnpcs validate`, `/magicnpcs spells`, etc.) and troubleshooting checklists live in [Commands](../COMMANDS.md) and [FAQ](../FAQ.md).

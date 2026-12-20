@@ -36,7 +36,22 @@ minecraft {
         // other mods' gametests do not run.
         gameTestServer {
             args '--nogui'
-            property 'forge.enabledGameTestNamespaces', 'magicnpcs'
+            // Its own disposable directory. Through 0.9.1 the GameTest server shared run/ with
+            // runServer, so it reused run/world: persistent casters and targets left behind by earlier
+            // runs (every caster test calls setPersistenceRequired) and a serverconfig written by an
+            // older build were all still there, and a "failure" could be yesterday's mob shooting at
+            // today's test. The world is deleted before every run (see runGameTestServer below).
+            workingDirectory project.file('run/gametest')
+            // -PspellAudit=<ns>[,<ns>...|all] runs ONLY the unattended /magicnpcs audit spells pass
+            // (SpellAuditGameTests, its own namespace) instead of the suite; -PspellAuditMode picks
+            // resolve, cast or both (default). Reports land in run/gametest/magicnpcs/.
+            if (project.hasProperty('spellAudit')) {
+                property 'forge.enabledGameTestNamespaces', 'magicnpcsaudit'
+                property 'magicnpcs.audit.namespaces', project.property('spellAudit').toString()
+                property 'magicnpcs.audit.mode', (project.findProperty('spellAuditMode') ?: 'both').toString()
+            } else {
+                property 'forge.enabledGameTestNamespaces', 'magicnpcs'
+            }
             // Honest positive profiles (roadmap MN-015). With no profile selected the integration
             // tests skip when their host mod is absent, which is the right behaviour for the offline
             // smoke run and the wrong behaviour for a run that claims an integration works. Naming a
@@ -45,6 +60,8 @@ minecraft {
             if (project.hasProperty('testRuntimeProfile') || project.hasProperty('positiveIntegration')) {
                 property 'magicnpcs.positiveProfile', selectedPositiveProfile()
                 property 'magicnpcs.requiredMods', selectedPositiveProfileMods().join(',')
+                property 'magicnpcs.expectedVersions', selectedPositiveProfileExpectedVersions()
+                property 'magicnpcs.forbiddenMods', selectedPositiveProfileForbiddenMods().join(',')
                 property 'magicnpcs.gametestReport',
                         project.file("${project.buildDir}/reports/gametest/positive-profile.properties").absolutePath
             }
@@ -89,10 +106,16 @@ repositories {
         url = 'https://api.modrinth.com/maven'
         content { includeGroup 'maven.modrinth' }
     }
-    // Local Recruits jar lives in libs/; flatDir lets ForgeGradle deobf-remap it
-    // (fg.deobf cannot remap files(...) self-resolving deps).
+    // Local jars (Recruits, CustomNPCs, Runecraft pack Iron's 3.16.5, MCA companion builds);
+    // flatDir lets ForgeGradle's fg.deobf actually remap SRG -> official mappings (fg.deobf(files(...)) cannot!).
     flatDir {
-        dirs 'libs'
+        dirs 'libs',
+                '../RunecraftCore/libs',
+                '../MCAMobCompatibility/build/libs',
+                '../MCACrime/build/libs',
+                '../MCAKingdoms/build/libs',
+                '../MCAConversations/build/libs',
+                '../MCAActivities/build/libs'
     }
 }
 
@@ -147,18 +170,70 @@ dependencies {
     if (project.hasProperty('luminousRuntime')) {
         runtimeOnly fg.deobf("curse.maven:${luminous_project}:${luminous_file}")
     }
+    if (project.hasProperty('mcaRuntime') || ['mca-field', 'mca-irons', 'mca-companions', 'runecraft'].contains(selectedPositiveProfile())) {
+        runtimeOnly fg.deobf(mca_runtime_coordinate)
+    }
+    if (project.hasProperty('mcaCompanionsRuntime') || ['mca-companions', 'runecraft'].contains(selectedPositiveProfile())) {
+        if (file('../MCAMobCompatibility/build/libs/mcamobcompat-forge-0.4.3+1.20.1.jar').exists()) {
+            runtimeOnly fg.deobf("blank:mcamobcompat-forge:0.4.3+1.20.1")
+        }
+        if (file('../MCACrime/build/libs/mcacrime-1.0.1.jar').exists()) {
+            runtimeOnly fg.deobf("blank:mcacrime:1.0.1")
+        }
+        if (file('../MCAKingdoms/build/libs/mcakingdoms-0.6.0.jar').exists()) {
+            runtimeOnly fg.deobf("blank:mcakingdoms:0.6.0")
+        }
+        if (file('../MCAConversations/build/libs/mcaconversations-2.1.0.jar').exists()) {
+            runtimeOnly fg.deobf("blank:mcaconversations:2.1.0")
+        }
+        if (file('../MCAActivities/build/libs/mcaactivities-0.1.0.jar').exists()) {
+            runtimeOnly fg.deobf("blank:mcaactivities:0.1.0")
+        }
+    }
     if (project.hasProperty('devRuntime')) {
-        // Full Iron's runtime stack from local libs/ jars (the user's pack versions), so the
-        // dev runtime matches production and needs no network for Iron's/GeckoLib/PlayerAnimator.
-        // Curios resolves from the Gradle cache / Modrinth. runtimeOnly → never shipped/committed.
-        runtimeOnly fg.deobf("blank:irons_spellbooks:${irons_spellbooks_runtime}") // libs/irons_spellbooks-1.20.1-3.16.1.jar
-        runtimeOnly fg.deobf("blank:irons_lib:1.20.1-1.1.0")                        // libs/irons_lib-*.jar (Iron's 3.16.x split-out lib)
-        runtimeOnly fg.deobf("blank:geckolib:4.8.3")                                // libs/geckolib-4.8.3.jar (Forge jar)
-        runtimeOnly fg.deobf("maven.modrinth:curios:5.14.1+1.20.1")
-        runtimeOnly fg.deobf("blank:player-animation-lib-forge:1.0.2-rc1+1.20")     // libs/player-animation-lib-forge-*.jar
-        runtimeOnly fg.deobf("blank:recruits:${recruits_jar_version}")              // libs/recruits-1.20.1-1.15.0.jar
-        runtimeOnly fg.deobf("curse.maven:${easy_npc_project}:${easy_npc_file}")    // Easy NPC: Core
-        runtimeOnly fg.deobf("blank:${customnpcs_jar_artifact}:${customnpcs_jar_version}") // libs/CustomNPCs-*.jar
+        // Select the exact Iron's artifact matching the active positive profile so irons-floor runs
+        // 3.15.0 (no irons_lib), irons-pack runs 3.16.5, and irons-dev/manifest runs 3.16.4 (R16/A19).
+        def activeProfile = selectedPositiveProfile()
+        if (activeProfile == 'irons-floor') {
+            runtimeOnly fg.deobf(irons_spellbooks_floor_coordinate)
+        } else if (activeProfile == 'irons-pack' || activeProfile == 'runecraft') {
+            def localPackIrons = file('../RunecraftCore/libs/irons_spellbooks-1.20.1-3.16.5.jar')
+            if (localPackIrons.exists()) {
+                runtimeOnly fg.deobf("blank:irons_spellbooks:1.20.1-3.16.5")
+            } else {
+                runtimeOnly fg.deobf(irons_spellbooks_pack_coordinate)
+            }
+            runtimeOnly fg.deobf(irons_lib_runtime_coordinate)
+        } else {
+            runtimeOnly fg.deobf(irons_spellbooks_runtime_coordinate)
+            runtimeOnly fg.deobf(irons_lib_runtime_coordinate)
+        }
+        runtimeOnly fg.deobf(geckolib_runtime_coordinate)
+        runtimeOnly fg.deobf(curios_runtime_coordinate)
+        runtimeOnly fg.deobf(playeranimator_runtime_coordinate)
+        if (recruitsJar.exists() && activeProfile != 'irons-floor' && activeProfile != 'irons-manifest'
+                && activeProfile != 'irons-pack' && activeProfile != 'mca-irons') {
+            runtimeOnly fg.deobf("blank:recruits:${recruits_jar_version}")
+        }
+        if (activeProfile != 'irons-floor' && activeProfile != 'irons-manifest'
+                && activeProfile != 'irons-pack' && activeProfile != 'mca-irons'
+                && activeProfile != 'mca-companions' && activeProfile != 'runecraft') {
+            runtimeOnly fg.deobf("curse.maven:${easy_npc_project}:${easy_npc_file}")    // Easy NPC: Core
+        }
+        // CustomNPCs only on request (-PdevRuntime -PcustomNpcsRuntime). It cannot start inside
+        // Forge's GameTestServer: CustomNpcs.getLevelSaveDirectory calls the client-only
+        // Minecraft.getInstance() whenever MinecraftServer.isDedicatedServer() is false, and the
+        // GameTest server is not a dedicated server, so its about-to-start handler throws and takes
+        // the whole run down. CustomNPCs positives therefore run on runServer (docs/dev-runtime.md).
+        if (customNpcsJar.exists() && project.hasProperty('customNpcsRuntime')) {
+            runtimeOnly fg.deobf("blank:${customnpcs_jar_artifact}:${customnpcs_jar_version}")
+        }
+    }
+    // Opt-in third-party runtime stacks (-PextraRuntime=addons-report,mobs): the Iron's add-ons the
+    // bundled spell manifests were audited against, and the modded mobs the caster matrix was run on.
+    // runtimeOnly, never compiled against, never bundled; the exact files are listed in gradle.properties.
+    selectedExtraRuntimeCoordinates().each { coordinate ->
+        runtimeOnly fg.deobf(coordinate)
     }
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
@@ -360,19 +435,42 @@ tasks.register('checkArtifactProvenance') {
                     "'${described.modId}', not 'irons_spellbooks'."
         }
 
-        // --- Runtime companion: only checkable when the dev-runtime jar is actually staged ----------
-        def runtimeIrons = file("libs/irons_spellbooks-${irons_spellbooks_runtime}.jar")
-        if (runtimeIrons.exists()) {
+        // --- The manifest reference and the runtime must be the same build ---------------------------
+        // The positive GameTests and the in-game audits are the evidence behind SpellManifest.java, so
+        // the build they run has to be the build the manifest claims to describe (0.9.2).
+        def manifestLabel = (project.findProperty('irons_spellbooks_manifest') ?: 'unknown').toString()
+        def runtimeLabel = (project.findProperty('irons_spellbooks_runtime') ?: 'unknown').toString()
+        report << "  manifest reference   ${manifestLabel}"
+        report << "  dev-runtime label    ${runtimeLabel} (${irons_spellbooks_runtime_coordinate})"
+        if (manifestLabel != runtimeLabel) {
+            problems << "irons_spellbooks_manifest (${manifestLabel}) and irons_spellbooks_runtime " +
+                    "(${runtimeLabel}) disagree: the dev runtime would not be testing the build the " +
+                    "shipped manifest describes."
+        }
+        def manifestSource = file('src/main/java/com/otectus/magicnpcs/integration/irons/SpellManifest.java')
+        def verifiedAgainst = (manifestSource.text =~ /VERIFIED_AGAINST\s*=\s*"([^"]+)"/)
+        if (!verifiedAgainst.find()) {
+            problems << "SpellManifest.java no longer declares VERIFIED_AGAINST."
+        } else if (verifiedAgainst.group(1) != manifestLabel) {
+            problems << "SpellManifest.VERIFIED_AGAINST is '${verifiedAgainst.group(1)}' but " +
+                    "irons_spellbooks_manifest is '${manifestLabel}'."
+        }
+        // The runtime artifact itself is only resolved when the dev runtime is in use, so an ordinary
+        // offline build does not have to download Iron's a second time just to describe it.
+        if (project.hasProperty('devRuntime')) {
+            def detachedRuntime = configurations.detachedConfiguration(
+                    dependencies.create(irons_spellbooks_runtime_coordinate))
+            detachedRuntime.transitive = false
+            def runtimeIrons = detachedRuntime.singleFile
             def runtimeDescribed = jarSelfDescription(runtimeIrons)
             report << "  dev-runtime jar      ${runtimeIrons.name} (mods.toml ${runtimeDescribed.modsTomlVersion})"
             report << "  dev-runtime sha256   ${sha256Of(runtimeIrons)}"
-            if (runtimeDescribed.modsTomlVersion != null
-                    && runtimeDescribed.modsTomlVersion != irons_spellbooks_runtime) {
-                problems << "irons_spellbooks_runtime says '${irons_spellbooks_runtime}', but " +
-                        "${runtimeIrons.name} declares '${runtimeDescribed.modsTomlVersion}'."
+            if (runtimeDescribed.modsTomlVersion != runtimeLabel) {
+                problems << "irons_spellbooks_runtime says '${runtimeLabel}', but " +
+                        "${irons_spellbooks_runtime_coordinate} declares '${runtimeDescribed.modsTomlVersion}'."
             }
         } else {
-            report << "  dev-runtime jar      not staged (-PdevRuntime unavailable; not an error here)"
+            report << "  dev-runtime jar      not resolved (pass -PdevRuntime to check its metadata)"
         }
 
         // --- CustomNPCs: the pinned hash stays authoritative ----------------------------------------
@@ -548,18 +646,119 @@ CustomNpcsCompat.SUPPORTED_VERSIONS, which is what decides at runtime whether th
  */
 def positiveProfileTable() {
     return [
-            // The compile floor: Iron's alone, at the version the mod is compiled against.
+            // Standalone field-care and Tome path, deliberately WITHOUT Iron's.
+            'field-only'      : [],
+            // MCA Reborn 7.7.5 practical field care & mentorship, deliberately WITHOUT Iron's.
+            'mca-field'       : ['mca'],
+            // MCA Reborn 7.7.5 + Iron's Spellbooks.
+            'mca-irons'       : ['mca', 'irons_spellbooks'],
+            // MCA Reborn 7.7.5 + Iron's + all five companion mods.
+            'mca-companions'  : ['mca', 'irons_spellbooks', 'mcamobcompat', 'mcacrime', 'mcakingdoms',
+                                 'mcaconversations', 'mcaactivities'],
+            // The compile floor: Iron's alone, at the exact compile-floor version (3.15.0).
             'irons-floor'     : ['irons_spellbooks'],
-            // The full development stack (-PdevRuntime): Iron's + Recruits + Easy NPC + CustomNPCs.
-            'irons-dev'       : ['irons_spellbooks', 'recruits', 'easy_npc', 'customnpcs'],
-            // Iron's at the build the shipped spell manifest was classified against.
+            // The GameTest-server development stack (-PdevRuntime): Iron's + Recruits + Easy NPC.
+            // CustomNPCs is not in it - it cannot boot inside GameTestServer (see the dependencies
+            // block); its positives are the 'irons-customnpcs' profile on a dedicated runServer.
+            'irons-dev'       : ['irons_spellbooks', 'recruits', 'easy_npc'],
+            // Iron's at the build the shipped spell manifest was classified against (3.16.4).
             'irons-manifest'  : ['irons_spellbooks'],
+            // Iron's at the Runecraft pack version (3.16.5).
+            'irons-pack'      : ['irons_spellbooks'],
             'irons-easy'      : ['irons_spellbooks', 'easy_npc'],
             'irons-customnpcs': ['irons_spellbooks', 'customnpcs'],
             'irons-recruits'  : ['irons_spellbooks', 'recruits'],
-            // Everything at once, for the combined acceptance run.
+            // Full Runecraft-equivalent stack.
+            'runecraft'       : ['irons_spellbooks', 'mca', 'recruits', 'mcamobcompat', 'mcacrime',
+                                 'mcakingdoms', 'mcaconversations', 'mcaactivities'],
+            // Everything at once, for the combined acceptance run (dedicated runServer only, because
+            // of CustomNPCs).
             'combined'        : ['irons_spellbooks', 'recruits', 'easy_npc', 'customnpcs'],
+            // The 0.9.2 report's add-ons (-PextraRuntime=addons-report): the reporter's loadout must cast.
+            'addons-report'   : ['irons_spellbooks', 'iss_elden_ring', 'aether_spellbooks', 'dnmmod',
+                                 'eclipse_arcana', 'gtbcs_geomancy_plus', 'somakespells',
+                                 'iss_magicfromtheeast', 'twilightforest'],
+            // The modded-mob caster matrix (-PextraRuntime=mobs).
+            'mobs'            : ['irons_spellbooks', 'twilightforest', 'odyssey', 'mowziesmobs',
+                                 'cataclysm', 'occultism', 'smartbrainlib'],
+            // LUMINOUS: BEASTS (-PluminousRuntime).
+            'luminous'        : ['irons_spellbooks', 'luminous_beasts'],
     ]
+}
+
+/** Exact expected mod versions per positive profile, verified at runtime in PositiveProfile (A19). */
+def positiveProfileVersionPins() {
+    return [
+            'irons-floor'    : ['irons_spellbooks': irons_spellbooks_floor_version],
+            'irons-dev'      : ['irons_spellbooks': irons_spellbooks_runtime],
+            'irons-manifest' : ['irons_spellbooks': irons_spellbooks_manifest],
+            'irons-pack'     : ['irons_spellbooks': irons_spellbooks_pack_version],
+            'mca-field'      : ['mca': mca_runtime_version],
+            'mca-irons'      : ['mca': mca_runtime_version, 'irons_spellbooks': irons_spellbooks_runtime],
+            'mca-companions' : ['mca': mca_runtime_version, 'irons_spellbooks': irons_spellbooks_runtime],
+            'runecraft'      : ['mca': mca_runtime_version, 'irons_spellbooks': irons_spellbooks_pack_version],
+    ]
+}
+
+/** Mods that MUST be absent for a profile (e.g. field-only proves no Iron's dependency). */
+def positiveProfileForbiddenTable() {
+    return [
+            'field-only': ['irons_spellbooks'],
+            'mca-field' : ['irons_spellbooks'],
+    ]
+}
+
+def selectedPositiveProfileExpectedVersions() {
+    def name = selectedPositiveProfile()
+    def pins = positiveProfileVersionPins()[name] ?: [:]
+    def override = project.findProperty('overrideExpectedVersions')
+    if (override != null && !override.toString().isBlank()) {
+        return override.toString()
+    }
+    return pins.collect { k, v -> "${k}=${v}" }.join(',')
+}
+
+def selectedPositiveProfileForbiddenMods() {
+    def name = selectedPositiveProfile()
+    return positiveProfileForbiddenTable()[name] ?: []
+}
+
+/** The -PextraRuntime stacks each positive profile needs staged, checked by the preflight. */
+def positiveProfileExtraRuntime() {
+    return [
+            'addons-report': ['addons-report', 'mobs'],
+            'mobs'         : ['mobs'],
+    ]
+}
+
+/**
+ * The runtime coordinates named by {@code -PextraRuntime=<profile>[,<profile>...]}, de-duplicated in
+ * declaration order. Each profile is a {@code runtime_profile_<name>} property in gradle.properties
+ * (dashes in the name become underscores), so every pinned file id lives in one place.
+ */
+def selectedExtraRuntimeCoordinates() {
+    def raw = project.findProperty('extraRuntime')
+    if (raw == null || raw.toString().isBlank()) {
+        return []
+    }
+    if (!project.hasProperty('devRuntime')) {
+        throw new GradleException("-PextraRuntime stacks are Iron's add-ons and modded mobs; they need "
+                + "Iron's at runtime, so add -PdevRuntime.")
+    }
+    def out = new LinkedHashSet<String>()
+    raw.toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { name ->
+        def key = 'runtime_profile_' + name.replace('-', '_')
+        def value = project.findProperty(key)
+        if (value == null) {
+            def known = project.properties.keySet().findAll { it.toString().startsWith('runtime_profile_') }
+                    .collect { it.toString().substring('runtime_profile_'.length()).replace('_', '-') }
+                    .sort()
+            throw new GradleException("Unknown -PextraRuntime profile '${name}' (no '${key}' in "
+                    + "gradle.properties). Known profiles: ${known.join(', ')}")
+        }
+        value.toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { out << it }
+    }
+    return out as List
 }
 
 /**
@@ -590,7 +789,7 @@ def requiredLocalJarFor(String modId) {
     switch (modId) {
         case 'recruits': return file("libs/recruits-${recruits_jar_version}.jar")
         case 'customnpcs': return file("libs/${customnpcs_jar_artifact}-${customnpcs_jar_version}.jar")
-        case 'irons_spellbooks': return file("libs/irons_spellbooks-${irons_spellbooks_runtime}.jar")
+        // Iron's resolves from Modrinth since 0.9.2; the in-game preflight confirms it actually loaded.
         default: return null
     }
 }
@@ -622,6 +821,33 @@ tasks.register('checkPositiveGameTestPreflight') {
 
         if (required.contains('irons_spellbooks') && !project.hasProperty('devRuntime')) {
             problems << "profile '${profile}' requires Iron's at runtime, which only -PdevRuntime stages"
+        }
+        def forbidden = selectedPositiveProfileForbiddenMods()
+        if (forbidden.contains('irons_spellbooks') && project.hasProperty('devRuntime')) {
+            problems << "profile '${profile}' deliberately excludes Iron's, so it must run without -PdevRuntime"
+        }
+        if (required.contains('mcamobcompat')) {
+            [
+                    file('../MCAMobCompatibility/build/libs/mcamobcompat-forge-0.4.3+1.20.1.jar'),
+                    file('../MCACrime/build/libs/mcacrime-1.0.1.jar'),
+                    file('../MCAKingdoms/build/libs/mcakingdoms-0.6.0.jar'),
+                    file('../MCAConversations/build/libs/mcaconversations-2.1.0.jar'),
+                    file('../MCAActivities/build/libs/mcaactivities-0.1.0.jar'),
+            ].each { File cj ->
+                if (!cj.exists()) {
+                    problems << "profile '${profile}' requires companion jar ${cj}, which does not exist"
+                }
+            }
+        }
+        def staged = (project.findProperty('extraRuntime') ?: '').toString().split(',')
+                .collect { it.trim() }.findAll { !it.isEmpty() }
+        positiveProfileExtraRuntime()[profile]?.each { stack ->
+            if (!staged.contains(stack)) {
+                problems << "profile '${profile}' needs the '${stack}' runtime stack; add -PextraRuntime=${stack}"
+            }
+        }
+        if (required.contains('luminous_beasts') && !project.hasProperty('luminousRuntime')) {
+            problems << "profile '${profile}' needs LUMINOUS: BEASTS, which only -PluminousRuntime stages"
         }
         required.each { modId ->
             def jar = requiredLocalJarFor(modId)
@@ -670,9 +896,43 @@ tasks.register('verifyPositiveGameTests') {
                 + "failed=${failed}")
 
         def problems = []
+        // The harness only counts preflight outcomes; whether a test's assertions passed is decided by
+        // the GameTest framework, which prints every failure - optional ones included - through
+        // LogTestReporter. Under a positive profile an "optional" failure is still a failure: optional
+        // exists so the offline smoke run tolerates absent hosts, not so a real one may fail quietly.
+        def serverLog = file('run/gametest/logs/latest.log')
+        def assertionFailures = []
+        if (serverLog.exists()) {
+            serverLog.eachLine { line ->
+                def m = (line =~ /LogTestReporter\/?\]: (?:\(optional\) )?(\S+) failed[.!] ?(.*)$/)
+                if (m.find()) {
+                    assertionFailures << "${m.group(1)}: ${m.group(2)}"
+                }
+            }
+        } else {
+            problems << "the GameTest server log ${serverLog} is missing, so test outcomes cannot be read"
+        }
+        if (!assertionFailures.isEmpty()) {
+            problems << "${assertionFailures.size()} test(s) failed their assertions:\n      " +
+                    assertionFailures.join('\n      ')
+        }
+        def notInProfile = report.getProperty('skippedNotInProfile') ?: ''
+        if (!notInProfile.isEmpty()) {
+            logger.lifecycle("Skipped, host not in this profile (informational): ${notInProfile}")
+        }
         if (report.getProperty('profile') != profile) {
             problems << "the report was written by profile '${report.getProperty('profile')}', not '${profile}'"
         }
+        def versionMismatches = report.getProperty('versionMismatches') ?: ''
+        if (!versionMismatches.isEmpty()) {
+            problems << "loaded mod version mismatch(es): ${versionMismatches}"
+        }
+        def forbiddenLoaded = report.getProperty('forbiddenLoaded') ?: ''
+        if (!forbiddenLoaded.isEmpty()) {
+            problems << "forbidden mod(s) were loaded in profile '${profile}': ${forbiddenLoaded}"
+        }
+        def observedVersions = report.getProperty('observedVersions') ?: ''
+        logger.lifecycle("Observed runtime versions for '${profile}': ${observedVersions ?: '(none recorded)'}")
         if (executed == 0) {
             problems << 'no positive test executed at all'
         }
@@ -687,5 +947,14 @@ tasks.register('verifyPositiveGameTests') {
                     + problems.join('\n  - '))
         }
         logger.lifecycle("Positive profile '${profile}' verified: ${executed} executed, 0 skipped positive.")
+    }
+}
+
+// A GameTest run always starts from a fresh world and fresh common config (so stale pre-0.9.2
+// config files in run/gametest/config/ cannot silently override fresh defaults like compat.mca=true).
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    doFirst {
+        delete file('run/gametest/world')
+        delete file('run/gametest/config/magicnpcs-common.toml')
     }
 }

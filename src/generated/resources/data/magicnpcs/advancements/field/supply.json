@@ -1,0 +1,29 @@
+{
+  "parent": "magicnpcs:field/root",
+  "criteria": {
+    "done": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancement.magicnpcs.field.supply.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "magicnpcs:field_wrap"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.magicnpcs.field.supply.title"
+    }
+  },
+  "requirements": [
+    [
+      "done"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

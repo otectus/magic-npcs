@@ -29,7 +29,8 @@ import java.util.Map;
  * The ranking itself lives in the Iron's-free {@link SpellSupportResolver}; this class supplies the
  * built-in layer and the Iron's version it was verified against.
  *
- * <p><b>How this was produced.</b> Every {@code AbstractSpell} subclass in the Iron's 1.20.1-3.16.3 jar was
+ * <p><b>How this was produced.</b> Every {@code AbstractSpell} subclass in the Iron's 1.20.1-3.16.3 jar (re-checked
+ * against 3.16.4 in 0.9.2, see {@link #VERIFIED_AGAINST}) was
  * disassembled and classified on what it actually does: which {@code ICastData} type its
  * {@code onCast}/{@code checkPreCastConditions} reads, whether {@code checkPreCastConditions} refuses a
  * non-{@code ServerPlayer} caster, whether {@code AbstractSpellCastingMob.initiateCastSpell} gives it
@@ -43,8 +44,15 @@ import java.util.Map;
  */
 public final class SpellManifest {
 
-    /** The Iron's version whose bytecode this manifest was derived from. */
-    public static final String VERIFIED_AGAINST = "1.20.1-3.16.3";
+    /**
+     * The Iron's version this manifest was last checked against. Derived from the 3.16.3 bytecode in
+     * 0.6.2/0.9.0; re-checked for 3.16.4 in 0.9.2 by diffing every spell class between the two jars
+     * (same 124 classes, cast-data references unchanged except TouchDigSpell, below) and by running
+     * {@code /magicnpcs audit spells irons_spellbooks} in RESOLVE and CAST mode on 3.16.4.
+     * {@code checkArtifactProvenance} fails the build if this and {@code irons_spellbooks_manifest}
+     * in gradle.properties ever disagree.
+     */
+    public static final String VERIFIED_AGAINST = "1.20.1-3.16.4";
 
     /** Path -> capability, for the {@code irons_spellbooks} namespace. */
     private static final Map<String, SpellCapability> BY_PATH = build();
@@ -217,7 +225,10 @@ public final class SpellManifest {
             e("teleport", SpellCapability.SPECIAL_PREPARATION),
             e("throw", SpellCapability.DIRECT),
             e("thunderstorm", SpellCapability.DIRECT),
-            e("touch_dig", SpellCapability.PLAYER_ONLY),
+            // 3.16.4 changed this one: its harvest now runs through a FakePlayer and its pre-cast check
+            // no longer refuses a non-player outright, so a mob could cast it - and dig blocks out of
+            // the world. Still never cast; the reason is now the honest one.
+            e("touch_dig", SpellCapability.UTILITY_NON_COMBAT),
             e("volt_strike", SpellCapability.DIRECT),
             e("wall_of_fire", SpellCapability.DIRECT),
             e("wisp", SpellCapability.TARGET_ENTITY),

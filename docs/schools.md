@@ -1,6 +1,6 @@
-# Magic schools for recruits & villagers
+# Magic schools for recruits, villagers, Easy NPC & CustomNPCs
 
-Magic NPCs can assign each individual **Villager Recruit** and **Villager** a specific
+Magic NPCs can assign each individual **Villager Recruit**, **Villager**, **Easy NPC**, and **CustomNPC** a specific
 Iron's Spells school of magic. The NPC's spell pool is then built **dynamically** from
 that school's currently-registered spells — so addon-added spells are picked up
 automatically.
@@ -36,6 +36,8 @@ automatically.
        roll was recorded as a sticky "not a caster", which permanently disqualified essentially every
        naturally spawned villager. Professionless villagers are now skipped and re-checked once they
        take a job.
+   - **Easy NPC (`[schools.easynpc]`):** Disabled by default (`schools.easynpc.enabled = false`) because Easy NPCs are typically authored deliberately, and requires `compat.easynpc = true` + `easynpc.enabled = true` to cast. When enabled, newly spawned Easy NPCs with experience level ≥ `minLevelToCast` (default `0`, Easy NPC progression runs `0–60`) roll against `casterChance` (`0.25`) using `assignmentMode` (`RANDOM`, `BY_TYPE` with `typeSchools` such as `easy_npc:humanoid=irons_spellbooks:fire`, or `BY_RANK`).
+   - **CustomNPCs (`[schools.customnpcs]`):** Disabled by default (`schools.customnpcs.enabled = false`) for the same reason, and requires `compat.customnpcs = true` + `customnpcs.bridgeEnabled = true`. Uses `casterChance` (`0.25`), `assignmentMode` (`RANDOM`, `BY_TYPE`, or `BY_RANK`), `typeSchools` (e.g. `customnpcs:customnpc=irons_spellbooks:fire`), and `minLevelToCast` (`0` default — CustomNPCs has no level progression so NPCs report level `0`, meaning values above `0` prevent automatic rolling).
 2. **Command.** Each form is a complete command in its own right — only `set` takes a school
    (permission level `schools.control.commandPermissionLevel`, default 2):
 
@@ -112,14 +114,12 @@ NPC(s)" used to mean, with no explanation. Two things make it visible now: the s
 line per school on every reload (`fire: 7 of 19 spells castable`, and a warning for any empty one),
 and `/magicnpcs school pool <school>` lists each dropped spell with the filter that dropped it.
 
-> **0.6.0 change:** `LONG` cast-type spells are now included. They were excluded even though 0.5.0
-> taught the casting goal to channel them correctly, which on its own emptied several schools.
-> `CONTINUOUS` stays out — nothing drives a channel loop for a mob.
+> **0.6.0 / `MobCastSession` note:** `LONG` cast-type spells are included by default in `allowedCastTypes` (`["INSTANT", "LONG"]`). While `MobCastSession` supports Iron's real `CONTINUOUS` channel lifecycle (firing on Iron's 10-tick cadence), `CONTINUOUS` stays excluded from generated school pools by default — pack makers can opt in by adding `"CONTINUOUS"` to `schools.allowedCastTypes`.
 
 ## Disabling
 
 - `schools.enableSchools = false` turns the whole system off.
-- Per-side: `schools.recruits.enabled`, `schools.villagers.enabled`.
+- Per-family toggles: `schools.recruits.enabled`, `schools.villagers.enabled`, `schools.easynpc.enabled`, `schools.customnpcs.enabled`.
 - Set `casterChance` to 0 to keep assignment available (command/item) but stop
   automatic casters.
 - `schools.control.commandEnabled` / `schools.control.itemEnabled` disable the manual tools.

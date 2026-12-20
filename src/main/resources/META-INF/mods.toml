@@ -7,11 +7,12 @@ modId="magicnpcs"
 version="${version}"
 displayName="Magic NPCs"
 description='''
-Lets NPC mobs cast spells from Iron's Spells 'n Spellbooks. A datapack-driven
-casting framework that works on any mob — a loadout JSON is the only opt-in, no
-tags and no code — with first-class
-support for Villager Recruits. Soft-depends on Iron's Spellbooks and Recruits —
-loads cleanly if either is absent.
+Field lessons, village magic, and datapack-driven spellcasting for Minecraft 1.20.1.
+Use the School Tome to inspect allies, learn and teach eight tactical field lessons,
+supply Field Wraps for practical care, and configure Iron's Spells 'n Spellbooks casting
+across Villager Recruits, MCA Reborn residents, Easy NPC, CustomNPCs, and any modded mob.
+All dependencies are optional — practical field care and the School Tome work even without
+Iron's Spellbooks installed.
 '''
 authors="otectus"
 
@@ -29,12 +30,7 @@ versionRange="[1.20.1]"
 ordering="NONE"
 side="BOTH"
 
-# Soft-dep. The range is the range Magic NPCs has actually been built and checked
-# against: the mob-cast manifest in SpellManifest.java was derived from the Iron's
-# 3.16.x bytecode, and 3.15.x shares the same cast lifecycle and spell set. A future
-# 3.17 may add spells or change the lifecycle, and this build would then claim support
-# for spells it has never seen — so the range ends where the verification does rather
-# than optimistically admitting everything below 4.0.
+# Soft-dep. Verified against Iron's Spellbooks 1.20.1-3.15.0 through 1.20.1-3.16.5.
 [[dependencies.magicnpcs]]
 modId="irons_spellbooks"
 mandatory=false
@@ -42,12 +38,7 @@ versionRange="[1.20.1-3.15.0,1.20.1-3.17.0)"
 ordering="AFTER"
 side="BOTH"
 
-# Soft-dep. The Recruits adapter compiles against the Recruits jar but is fully optional at runtime.
-# Narrowed from [1.0,) in 0.6.3: the adapter now reads the Recruits command system
-# (getShouldHoldPos/getHoldPos/getShouldFollow/getShouldMovePos and the formation fields) to decide
-# how far a casting recruit may reposition, where before it used only getXpLevel/getState/
-# shouldAttack. That is a much larger surface to assume of an unknown build, and the README has
-# always claimed 1.15.0+ anyway — so the range now says what was actually tested.
+# Soft-dep. Villager Recruits 1.15.0+ (ownership, rank scaling, command/order awareness).
 [[dependencies.magicnpcs]]
 modId="recruits"
 mandatory=false
@@ -55,16 +46,51 @@ versionRange="[1.15.0,)"
 ordering="AFTER"
 side="BOTH"
 
-# Soft-dep on Easy NPC's CORE module. Easy NPC 7.x is three separately published mods; `easy_npc` is
-# the one that owns the classes this integration compiles against. The optional configuration-UI
-# module (`easy_npc_config_ui`) is deliberately NOT declared: nothing here needs it, and a core-only
-# install must stay fully supported.
-#
-# The range is narrow because Easy NPC says so itself. Its api/package-info.java states the API "is
-# currently in development" and that "breaking changes may occur in minor versions during the
-# experimental phase" — this build was written against 7.11.0's ObjectiveRegistry, ActionRegistry,
-# ConditionRegistry and EasyNPCEventRegistry, and admitting an unbounded range would be claiming
-# support for shapes it has never seen.
+# Soft-dep. MCA Reborn (probed at runtime for 7.7.5+1.20.1; wide range avoids locking out builds).
+[[dependencies.magicnpcs]]
+modId="mca"
+mandatory=false
+versionRange="[7.0,)"
+ordering="AFTER"
+side="BOTH"
+
+# Soft-deps for optional Runecraft companion safety & UX bridges (probed safely at runtime).
+[[dependencies.magicnpcs]]
+modId="mcamobcompat"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.magicnpcs]]
+modId="mcacrime"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.magicnpcs]]
+modId="mcakingdoms"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.magicnpcs]]
+modId="mcaactivities"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.magicnpcs]]
+modId="mcaconversations"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="CLIENT"
+
+# Soft-dep on Easy NPC core module (7.11.x).
 [[dependencies.magicnpcs]]
 modId="easy_npc"
 mandatory=false
@@ -72,11 +98,7 @@ versionRange="[7.11,8.0)"
 ordering="AFTER"
 side="BOTH"
 
-# CustomNPCs — optional. Magic NPCs compiles against the noppes.npcs.api.* public API only, and the
-# bridge additionally refuses to activate unless the detected version is on
-# CustomNpcsCompat.SUPPORTED_VERSIONS. The range here is therefore deliberately broad: it exists to
-# order loading, while the actual "is this build supported" decision is made at runtime, where the
-# answer can be reported to the operator instead of stopping the game from starting.
+# Soft-dep on CustomNPCs (runtime-pinned to verified supported builds).
 [[dependencies.magicnpcs]]
 modId="customnpcs"
 mandatory=false

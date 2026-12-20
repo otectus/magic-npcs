@@ -76,11 +76,62 @@ public final class SchoolData {
     }
 
     /**
-     * Return a mob to {@link Mode#AUTO}, so the spawn roll and datapack loadouts decide again.
+     * Direct handle to Forge's {@code Entity.persistentData} field so read-only queries can inspect
+     * whether an entity already has persistent data WITHOUT calling {@link Entity#getPersistentData()},
+     * which lazily allocates an empty {@link CompoundTag} and causes Forge to write {@code ForgeData}
+     * to disk for every inspected entity (A20 / backlog B1).
+     */
+    private static final java.lang.invoke.MethodHandle PERSISTENT_DATA_GETTER = resolvePersistentDataGetter();
+
+    private static java.lang.invoke.MethodHandle resolvePersistentDataGetter() {
+        try {
+            java.lang.reflect.Field field = Entity.class.getDeclaredField("persistentData");
+            field.setAccessible(true);
+            return java.lang.invoke.MethodHandles.lookup().unreflectGetter(field);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * @return the entity's existing Forge persistent data if already allocated, or {@code null} without
+     *         creating it. Falls back conservatively to {@code null} if direct inspection is unavailable
+     *         and the entity has no marker indicating Magic NPCs ever wrote to it.
+     */
+    public static CompoundTag peekPersistentData(Entity entity) {
+        if (entity == null) {
+            return null;
+        }
+        if (PERSISTENT_DATA_GETTER != null) {
+            try {
+                return (CompoundTag) PERSISTENT_DATA_GETTER.invokeExact(entity);
+            } catch (Throwable ignored) {
+                // Fall through to safe check below.
+            }
+        }
+        // Fallback if reflective field read is blocked by JVM policy: only touch getPersistentData()
+        // when the entity is already tagged or a Villager (which Forge commonly populates anyway).
+        if (entity.getTags().contains("magicnpcs.school")
+                || entity instanceof net.minecraft.world.entity.npc.Villager) {
+            return entity.getPersistentData();
+        }
+        return null;
+    }
+
+    /** @return true if {@code entity} already has a {@code magicnpcs} persistent sub-compound on disk. */
+    public static boolean hasPersistentRoot(Entity entity) {
+        CompoundTag existing = peekPersistentData(entity);
+        return existing != null && existing.contains(ROOT, CompoundTag.TAG_COMPOUND);
+    }
+
+    /**
+     * Return a mob to {@link Mode#AUTO}, so the spawn roll, resident role, and datapack loadouts
+     * decide again.
      *
-     * <p>Distinct from {@link #clear}: {@code clear} wipes the record entirely, while this only drops
-     * the "a player chose this" flag. There was no way to undo a manual assignment short of assigning
-     * another school, which made "I set this by mistake" unrecoverable.
+     * <p>Clears both {@code school} and {@code manual} keys from persistent data (A20 clarified
+     * contract) so a manual assignment or manual stop no longer pins the entity. Any previously
+     * captured automatic decision is restored separately by the assignment service when still valid
+     * for the mob's current profession.
      */
     public static void returnToAuto(Entity entity) {
         returnToAuto(entity, MagicNpcSchoolChangedEvent.ChangeSource.RETURN_TO_AUTO);
@@ -89,17 +140,23 @@ public final class SchoolData {
     /** As {@link #returnToAuto(Entity)}, naming what asked for it so the announcement can say. */
     public static void returnToAuto(Entity entity, MagicNpcSchoolChangedEvent.ChangeSource source) {
         Before before = Before.of(entity);
-        if (entity.getPersistentData().contains(ROOT, CompoundTag.TAG_COMPOUND)) {
-            CompoundTag tag = read(entity);
+        CompoundTag existing = peekPersistentData(entity);
+        if (existing != null && existing.contains(ROOT, CompoundTag.TAG_COMPOUND)) {
+            CompoundTag tag = existing.getCompound(ROOT);
             tag.remove(KEY_SCHOOL);
             tag.remove(KEY_MANUAL);
         }
         announce(entity, before, source);
     }
 
-    /** Read-only view of our sub-compound: an empty, detached tag when we have never written to it. */
+    /**
+     * Read-only view of our sub-compound: returns a detached empty tag whenever the entity has never
+     * had persistent data allocated, guaranteeing that no read path ever creates {@code ForgeData}
+     * on disk (A20).
+     */
     static CompoundTag read(Entity entity) {
-        return read(entity.getPersistentData());
+        CompoundTag existing = peekPersistentData(entity);
+        return existing == null ? new CompoundTag() : read(existing);
     }
 
     /** Mutable view of our sub-compound, created on first use. Call only when actually writing. */
@@ -125,7 +182,8 @@ public final class SchoolData {
 
     /** @return the raw stored value: a school id, {@link #NONE}, or {@code null} if not yet rolled. */
     public static String getRaw(Entity entity) {
-        return getRaw(entity.getPersistentData());
+        CompoundTag existing = peekPersistentData(entity);
+        return existing == null ? null : getRaw(existing);
     }
 
     static String getRaw(CompoundTag persistentData) {
@@ -149,7 +207,8 @@ public final class SchoolData {
 
     /** @return true if this entity's stored value was chosen by a player rather than rolled. */
     public static boolean isManual(Entity entity) {
-        return isManual(entity.getPersistentData());
+        CompoundTag existing = peekPersistentData(entity);
+        return existing != null && isManual(existing);
     }
 
     static boolean isManual(CompoundTag persistentData) {
@@ -226,8 +285,9 @@ public final class SchoolData {
     /** As {@link #clear(Entity)}, naming what asked for it. */
     public static void clear(Entity entity, MagicNpcSchoolChangedEvent.ChangeSource source) {
         Before before = Before.of(entity);
-        if (entity.getPersistentData().contains(ROOT, CompoundTag.TAG_COMPOUND)) {
-            CompoundTag tag = read(entity);
+        CompoundTag existing = peekPersistentData(entity);
+        if (existing != null && existing.contains(ROOT, CompoundTag.TAG_COMPOUND)) {
+            CompoundTag tag = existing.getCompound(ROOT);
             tag.remove(KEY_SCHOOL);
             tag.remove(KEY_MANUAL);
             tag.remove(KEY_PROFESSION);

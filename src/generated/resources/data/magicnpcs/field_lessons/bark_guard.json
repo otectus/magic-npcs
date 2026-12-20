@@ -1,0 +1,12 @@
+{
+  "action": "bark_guard",
+  "cooldown": 1800,
+  "description": "lesson.magicnpcs.bark_guard.description",
+  "enabled": true,
+  "format": 1,
+  "icon": "magicnpcs:textures/gui/lessons/bark_guard.png",
+  "spell": "irons_spellbooks:oakskin",
+  "starting": false,
+  "threshold": 0.75,
+  "title": "lesson.magicnpcs.bark_guard.title"
+}

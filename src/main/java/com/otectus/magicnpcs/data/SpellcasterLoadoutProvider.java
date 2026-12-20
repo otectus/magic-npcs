@@ -69,16 +69,17 @@ public final class SpellcasterLoadoutProvider implements DataProvider {
      */
     static Map<String, SpellcasterLoadout> loadouts() {
         Map<String, SpellcasterLoadout> out = new LinkedHashMap<>();
-        out.put("recruit", new SpellcasterLoadout(rec("recruit"), 80, 8, List.of(
+        // §11 R09: bundled recruit definitions set allow_training: true so commanders may train their own units.
+        out.put("recruit", builtInRecruit(rec("recruit"), 80, 8, List.of(
                 attack(irons("magic_missile"), 1, 3, 0.0, 16.0, 1.0),
                 support(irons("heal"), 1, 1))));
-        out.put("bowman", new SpellcasterLoadout(rec("bowman"), 90, 8, List.of(
+        out.put("bowman", builtInRecruit(rec("bowman"), 90, 8, List.of(
                 attack(irons("fire_arrow"), 1, 2, 4.0, 24.0, 1.0),
                 attack(irons("firebolt"), 1, 2, 0.0, 20.0, 1.0))));
-        out.put("crossbowman", new SpellcasterLoadout(rec("crossbowman"), 100, 8, List.of(
+        out.put("crossbowman", builtInRecruit(rec("crossbowman"), 100, 8, List.of(
                 attack(irons("lightning_bolt"), 1, 2, 4.0, 24.0, 1.5),
                 attack(irons("icicle"), 1, 2, 0.0, 20.0, 1.0))));
-        out.put("captain", new SpellcasterLoadout(rec("captain"), 140, 10, List.of(
+        out.put("captain", builtInRecruit(rec("captain"), 140, 10, List.of(
                 attack(irons("fireball"), 2, 2, 6.0, 24.0, 4.0),
                 support(irons("haste"), 1, 1),
                 support(irons("heal"), 1, 1))));
@@ -97,6 +98,12 @@ public final class SpellcasterLoadoutProvider implements DataProvider {
                 null, guardJobOnly(), 1, null, false, false, LoadoutSourceTier.DATAPACK, null,
                 NativeAttackPolicy.COEXIST));
         return out;
+    }
+
+    private static SpellcasterLoadout builtInRecruit(ResourceLocation type, double mana, double regen,
+                                                     List<LoadoutEntry> spells) {
+        return new SpellcasterLoadout(type, null, mana, regen, spells, null, null, 1, null,
+                false, true, LoadoutSourceTier.BUILT_IN, null, NativeAttackPolicy.COEXIST, null, true);
     }
 
     /** The one condition the example exists to show: "only NPCs whose CustomNPCs job is guard". */

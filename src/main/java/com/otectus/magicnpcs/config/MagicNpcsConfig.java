@@ -36,6 +36,7 @@ import java.util.regex.PatternSyntaxException;
 public final class MagicNpcsConfig {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec COMMON_SPEC;
+    public static final ForgeConfigSpec CLIENT_SPEC;
 
     // --- general (server) ---
     public static final ForgeConfigSpec.BooleanValue ENABLE_SPELLCASTING;
@@ -202,6 +203,48 @@ public final class MagicNpcsConfig {
     public static final ForgeConfigSpec.BooleanValue SCHOOLS_COMMAND_ENABLED;
     public static final ForgeConfigSpec.IntValue SCHOOLS_COMMAND_PERMISSION;
     public static final ForgeConfigSpec.BooleanValue SCHOOLS_ITEM_ENABLED;
+
+    // --- 0.9.2 Field lessons & practical care (server) ---
+    public static final ForgeConfigSpec.BooleanValue FIELD_ENABLED;
+    public static final ForgeConfigSpec.BooleanValue FIELD_PRACTICAL_CARE;
+    public static final ForgeConfigSpec.BooleanValue FIELD_MAGICAL_LESSONS;
+    public static final ForgeConfigSpec.BooleanValue FIELD_INDEPENDENT_STUDY;
+    public static final ForgeConfigSpec.IntValue FIELD_SUPPLY_LIMIT;
+    public static final ForgeConfigSpec.IntValue FIELD_CHANGE_LOCK_TICKS;
+    public static final ForgeConfigSpec.IntValue FIELD_OBSERVE_TICKS;
+    public static final ForgeConfigSpec.IntValue FIELD_INSTRUCT_TICKS;
+    public static final ForgeConfigSpec.IntValue FIELD_TEACH_TICKS;
+    public static final ForgeConfigSpec.IntValue FIELD_STUDY_TICKS;
+
+    // --- 0.9.2 MCA Reborn server behaviour & common scoping ---
+    public static final ForgeConfigSpec.BooleanValue MCA_AUTO_ROLES;
+    public static final ForgeConfigSpec.BooleanValue MCA_MENTORS;
+    public static final ForgeConfigSpec.BooleanValue MCA_NEIGHBOR_AID;
+    public static final ForgeConfigSpec.BooleanValue MCA_SOCIAL_FEEDBACK;
+    public static final ForgeConfigSpec.BooleanValue MCA_BUILDING_BENEFITS;
+    public static final ForgeConfigSpec.IntValue MCA_FRIEND_THRESHOLD;
+    public static final ForgeConfigSpec.IntValue MCA_MIN_TEACHING_MOOD;
+    public static final ForgeConfigSpec.IntValue MCA_LESSON_HEARTS;
+    public static final ForgeConfigSpec.IntValue MCA_RESCUE_MOOD;
+
+    // --- 0.9.2 Performance budgets (server) ---
+    public static final ForgeConfigSpec.IntValue PERFORMANCE_DISCOVER_PER_TICK;
+    public static final ForgeConfigSpec.IntValue PERFORMANCE_AID_SCANS_PER_TICK;
+
+    // --- 0.9.2 Common MCA scoping & companion integration toggles ---
+    public static final ForgeConfigSpec.BooleanValue MCA_ALLOW_UNSCOPED_LOADOUTS;
+    public static final ForgeConfigSpec.BooleanValue INTEGRATION_CONVERSATIONS;
+    public static final ForgeConfigSpec.BooleanValue INTEGRATION_MOB_COMPATIBILITY;
+    public static final ForgeConfigSpec.BooleanValue INTEGRATION_CRIME;
+    public static final ForgeConfigSpec.BooleanValue INTEGRATION_KINGDOMS;
+    public static final ForgeConfigSpec.BooleanValue INTEGRATION_ACTIVITIES;
+
+    // --- 0.9.2 Client presentation preferences ---
+    public static final ForgeConfigSpec.BooleanValue CLIENT_COMPACT;
+    public static final ForgeConfigSpec.BooleanValue CLIENT_HIGH_CONTRAST;
+    public static final ForgeConfigSpec.BooleanValue CLIENT_REDUCED_MOTION;
+    public static final ForgeConfigSpec.BooleanValue CLIENT_SHOW_HINTS;
+    public static final ForgeConfigSpec.DoubleValue CLIENT_VOLUME;
 
     /** Valid Iron's school ids (namespace confirmed from the dep jar: irons_spellbooks). */
     private static final List<String> DEFAULT_SCHOOLS = List.of(
@@ -860,6 +903,102 @@ public final class MagicNpcsConfig {
         b.pop();
         b.pop();
 
+        b.push("field");
+        b.comment("Field lessons, mentoring, observation, independent study, and practical field care (0.9.2).");
+        FIELD_ENABLED = b
+                .comment("Master switch for field lessons, practical care, and Tome training.")
+                .translation(TKEY + "field.enabled")
+                .define("enabled", true);
+        FIELD_PRACTICAL_CARE = b
+                .comment("Allow non-magical practical care lessons (First aid, Stop drop and roll) using Field Wraps.")
+                .translation(TKEY + "field.practicalCare")
+                .define("practicalCare", true);
+        FIELD_MAGICAL_LESSONS = b
+                .comment("Allow the six Iron's-backed magical field lessons when Iron's Spellbooks is installed.")
+                .translation(TKEY + "field.magicalLessons")
+                .define("magicalLessons", true);
+        FIELD_INDEPENDENT_STUDY = b
+                .comment("Allow players to study unknown magical lessons at a lectern or enchanting table.")
+                .translation(TKEY + "field.independentStudy")
+                .define("independentStudy", true);
+        FIELD_SUPPLY_LIMIT = b
+                .comment("Maximum Field Wrap uses a single helper can hold at once.")
+                .translation(TKEY + "field.supplyLimit")
+                .defineInRange("supplyLimit", 6, 1, 16);
+        FIELD_CHANGE_LOCK_TICKS = b
+                .comment("Shared training lock duration (ticks) after a public helper's school or lesson changes.")
+                .translation(TKEY + "field.changeLockTicks")
+                .defineInRange("changeLockTicks", 1200, 40, 24000);
+        FIELD_OBSERVE_TICKS = b
+                .comment("Duration (ticks) a player's Watch observation stays active waiting to witness a spell.")
+                .translation(TKEY + "field.observeTicks")
+                .defineInRange("observeTicks", 1200, 100, 6000);
+        FIELD_INSTRUCT_TICKS = b
+                .comment("Base duration (ticks) to learn a subject from a willing teacher (library subtracts 20, floor 20).")
+                .translation(TKEY + "field.instructTicks")
+                .defineInRange("instructTicks", 60, 20, 600);
+        FIELD_TEACH_TICKS = b
+                .comment("Duration (ticks) to teach a lesson to an eligible helper.")
+                .translation(TKEY + "field.teachTicks")
+                .defineInRange("teachTicks", 40, 20, 600);
+        FIELD_STUDY_TICKS = b
+                .comment("Duration (ticks) to study an unknown magical subject at a lectern or enchanting table.")
+                .translation(TKEY + "field.studyTicks")
+                .defineInRange("studyTicks", 100, 20, 600);
+        b.pop();
+
+        b.push("mca");
+        b.comment("MCA Reborn resident behaviour controls (0.9.2). Safety and bystander protection stay active even when turned off.");
+        MCA_AUTO_ROLES = b
+                .comment("Enable curated MCA resident role profiles (healer, herbalist, scholar, smith, warden, sentry).")
+                .translation(TKEY + "mca.autoRoles")
+                .define("autoRoles", true);
+        MCA_MENTORS = b
+                .comment("Allow eligible adult MCA residents to teach field subjects to trusted players.")
+                .translation(TKEY + "mca.mentors")
+                .define("mentors", true);
+        MCA_NEIGHBOR_AID = b
+                .comment("Allow adult MCA helpers to aid eligible co-residents, family, and opted-in friends.")
+                .translation(TKEY + "mca.neighborAid")
+                .define("neighborAid", true);
+        MCA_SOCIAL_FEEDBACK = b
+                .comment("Grant bounded MCA heart/mood responses on first eligible magical instruction and neighbor rescue.")
+                .translation(TKEY + "mca.socialFeedback")
+                .define("socialFeedback", true);
+        MCA_BUILDING_BENEFITS = b
+                .comment("Apply completed MCA village building bonuses (library, armory, infirmary).")
+                .translation(TKEY + "mca.buildingBenefits")
+                .define("buildingBenefits", true);
+        MCA_FRIEND_THRESHOLD = b
+                .comment("Override MCA's friend heart threshold F. -1 inherits MCA's own heartsToBeConsideredAsFriend; otherwise [1..1000].")
+                .translation(TKEY + "mca.friendThreshold")
+                .defineInRange("friendThreshold", -1, -1, 1000);
+        MCA_MIN_TEACHING_MOOD = b
+                .comment("Minimum MCA mood value required for a resident to offer instruction (lifesaving care still runs).")
+                .translation(TKEY + "mca.minTeachingMood")
+                .defineInRange("minTeachingMood", -10, -100, 100);
+        MCA_LESSON_HEARTS = b
+                .comment("Hearts awarded on a player's first newly learned magical subject from an MCA teacher (0 disables).")
+                .translation(TKEY + "mca.lessonHearts")
+                .defineInRange("lessonHearts", 2, 0, 3);
+        MCA_RESCUE_MOOD = b
+                .comment("Mood awarded on a helper's first verified neighbor rescue in 24,000 ticks (0 disables).")
+                .translation(TKEY + "mca.rescueMood")
+                .defineInRange("rescueMood", 1, 0, 2);
+        b.pop();
+
+        b.push("performance");
+        b.comment("Bounded server tick budgets for incremental discovery and neighbor aid scans.");
+        PERFORMANCE_DISCOVER_PER_TICK = b
+                .comment("Maximum loaded eligible mobs refreshed per server tick during discovery/contextual updates.")
+                .translation(TKEY + "performance.discoverPerTick")
+                .defineInRange("discoverPerTick", 256, 16, 2048);
+        PERFORMANCE_AID_SCANS_PER_TICK = b
+                .comment("Maximum new ally/neighbor aid scans started per server tick.")
+                .translation(TKEY + "performance.aidScansPerTick")
+                .defineInRange("aidScansPerTick", 16, 1, 128);
+        b.pop();
+
         SPEC = b.build();
 
         // --- COMMON spec: installation-level facts, one file for every world ---
@@ -874,10 +1013,41 @@ public final class MagicNpcsConfig {
                 .define("debugLogging", false);
         c.pop();
         c.push("compat");
-        c.comment("Per-mod toggles gating whether datapack loadouts targeting that mod's entity types apply.",
-                "Conservative: default OFF. Enabling a toggle with the mod absent simply has no effect.",
-                "Magic NPCs logs a warning at load time if a mod is installed while its toggle is off.");
+        c.comment("Per-mod toggles gating whether datapack loadouts and integrations for that mod's entity types apply.",
+                "Since 0.9.2, compat.mca defaults to true on fresh installs (an existing false is preserved as a hard opt-out).",
+                "All other namespaces stay conservative (default OFF). Enabling a toggle with the mod absent has no effect.");
         NAMESPACE_TOGGLES = defineCompatToggles(c, false);
+        c.pop();
+        c.push("mca");
+        c.comment("Installation-level MCA Reborn loadout scoping rules.");
+        MCA_ALLOW_UNSCOPED_LOADOUTS = c
+                .comment("Allow generic profession-less and role-unscoped MCA spellcaster loadouts.",
+                        "Default false: explicit MCA files must scope by profession or a positive magicnpcs:role/* npc_traits predicate.")
+                .translation(TKEY + "mca.allowUnscopedLoadouts")
+                .define("allowUnscopedLoadouts", false);
+        c.pop();
+        c.push("integration");
+        c.comment("Independent switches for optional MCA companion mod bridges (all default on when the mod is installed).");
+        INTEGRATION_CONVERSATIONS = c
+                .comment("Enable the MCA: Conversations cinematic teaching hint option when installed.")
+                .translation(TKEY + "integration.conversations")
+                .define("conversations", true);
+        INTEGRATION_MOB_COMPATIBILITY = c
+                .comment("Enable MCA: Mob Compatibility proxy, surrender, and redemption coordination when installed.")
+                .translation(TKEY + "integration.mobCompatibility")
+                .define("mobCompatibility", true);
+        INTEGRATION_CRIME = c
+                .comment("Enable MCA: Crime custody and restraint coordination when installed.")
+                .translation(TKEY + "integration.crime")
+                .define("crime", true);
+        INTEGRATION_KINGDOMS = c
+                .comment("Enable MCA: Kingdoms military-site authority checks for governed settlement guards when installed.")
+                .translation(TKEY + "integration.kingdoms")
+                .define("kingdoms", true);
+        INTEGRATION_ACTIVITIES = c
+                .comment("Enable MCA: Activities external schedule provider coordination when installed.")
+                .translation(TKEY + "integration.activities")
+                .define("activities", true);
         c.pop();
         c.push("customnpcs");
         c.comment("Installation-level switches for the CustomNPCs bridge. Whether the bridge exists at all is a",
@@ -894,12 +1064,40 @@ public final class MagicNpcsConfig {
                 .define("scriptGlobalEnabled", true);
         c.pop();
         COMMON_SPEC = c.build();
+
+        // --- CLIENT spec: local presentation & accessibility preferences (never decide gameplay) ---
+        ForgeConfigSpec.Builder cl = new ForgeConfigSpec.Builder();
+        cl.comment("Magic NPCs — client-only presentation and accessibility preferences.");
+        cl.push("presentation");
+        CLIENT_COMPACT = cl
+                .comment("Always use the compact single-column School Tome layout.")
+                .translation(TKEY + "presentation.compact")
+                .define("compact", false);
+        CLIENT_HIGH_CONTRAST = cl
+                .comment("Use high-contrast ink and borders in the School Tome screen.")
+                .translation(TKEY + "presentation.highContrast")
+                .define("highContrast", false);
+        CLIENT_REDUCED_MOTION = cl
+                .comment("Replace decorative world particles and motion cues with text feedback.")
+                .translation(TKEY + "presentation.reducedMotion")
+                .define("reducedMotion", false);
+        CLIENT_SHOW_HINTS = cl
+                .comment("Show beginner guidance hints inside the School Tome.")
+                .translation(TKEY + "presentation.showHints")
+                .define("showHints", true);
+        CLIENT_VOLUME = cl
+                .comment("Scalar [0..1] applied to local Tome and field-feedback sounds (0.5 = default listed volumes).")
+                .translation(TKEY + "presentation.volume")
+                .defineInRange("volume", 0.5D, 0.0D, 1.0D);
+        cl.pop();
+        CLIENT_SPEC = cl.build();
     }
 
     /**
-     * Define the seven {@code [compat]} namespace toggles on a builder. Called twice — once for the
+     * Define the {@code [compat]} namespace toggles on a builder. Called twice — once for the
      * COMMON spec (the real home since 0.6.0) and once for the SERVER spec (the legacy fallback) — so
-     * the two can never drift apart.
+     * the two can never drift apart. Since 0.9.2, {@code compat.mca} defaults to {@code true} on fresh
+     * common configs while its deprecated server copy stays {@code false}.
      */
     private static Map<String, ForgeConfigSpec.BooleanValue> defineCompatToggles(
             ForgeConfigSpec.Builder b, boolean legacy) {
@@ -917,10 +1115,11 @@ public final class MagicNpcsConfig {
             if (!caution.isEmpty()) {
                 comment.add(caution);
             }
+            boolean defaultVal = !legacy && "mca".equals(namespace);
             ForgeConfigSpec.BooleanValue value = b
                     .comment(comment.toArray(String[]::new))
                     .translation(TKEY + "compat." + key)
-                    .define(key, false);
+                    .define(key, defaultVal);
             map.put(namespace, value);
         }
         return Map.copyOf(map);
@@ -1040,6 +1239,16 @@ public final class MagicNpcsConfig {
         return !SPEC.isLoaded() || CUSTOMNPCS_SCRIPT_CANCEL_HANDSHAKE_ENABLED.get();
     }
 
+    /** @return the master switch, {@code general.enableSpellcasting}. Safe before the spec loads. */
+    public static boolean spellcastingEnabled() {
+        return !SPEC.isLoaded() || ENABLE_SPELLCASTING.get();
+    }
+
+    /** @return whether Easy NPC may attach casting through its objective system. Safe before load. */
+    public static boolean easyNpcUseObjective() {
+        return !SPEC.isLoaded() || EASYNPC_USE_OBJECTIVE.get();
+    }
+
     /** @return whether spells with no verified mob-cast strategy may be cast. Safe before load. */
     public static boolean allowUnverifiedSpells() {
         return SPEC.isLoaded() && ALLOW_UNVERIFIED_SPELLS.get();
@@ -1087,7 +1296,16 @@ public final class MagicNpcsConfig {
         }
         LEGACY_NAMESPACE_TOGGLES.forEach((namespace, value) -> {
             if (value.get()) {
-                stale.add("compat." + namespace);
+                if ("mca".equals(namespace) && COMMON_SPEC.isLoaded() && !NAMESPACE_TOGGLES.get("mca").get()) {
+                    com.otectus.magicnpcs.MagicNpcs.LOGGER.warn(
+                            "Conflicting MCA compat setting: <world>/serverconfig/magicnpcs-server.toml sets "
+                                    + "[compat].mca = true, but config/magicnpcs-common.toml explicitly sets "
+                                    + "[compat].mca = false. The common opt-out wins; set [compat].mca = true "
+                                    + "in config/magicnpcs-common.toml (and remove the deprecated server entry) "
+                                    + "to activate MCA Reborn integration.");
+                } else {
+                    stale.add("compat." + namespace);
+                }
             }
         });
         if (!stale.isEmpty()) {
@@ -1188,11 +1406,67 @@ public final class MagicNpcsConfig {
         if (toggle == null) {
             return true; // magicnpcs / minecraft / recruits / any namespace without a managed toggle
         }
+        if ("mca".equals(ns)) {
+            // §4 Compatibility decision: common compat.mca is the authoritative opt-in/opt-out for
+            // MCA actors. A deprecated server-side true MUST NOT resurrect an explicitly disabled
+            // common false. Before COMMON_SPEC loads, fall back to the fresh 0.9.2 default (true).
+            return !COMMON_SPEC.isLoaded() || toggle.get();
+        }
         if (COMMON_SPEC.isLoaded() && toggle.get()) {
             return true;
         }
         ForgeConfigSpec.BooleanValue legacy = LEGACY_NAMESPACE_TOGGLES.get(ns);
         return SPEC.isLoaded() && legacy != null && legacy.get();
+    }
+
+    /** @return whether MCA Reborn actor integration is enabled (hard opt-out when false in common config). */
+    public static boolean isMcaCompatEnabled() {
+        ForgeConfigSpec.BooleanValue toggle = NAMESPACE_TOGGLES.get("mca");
+        return !COMMON_SPEC.isLoaded() || (toggle != null && toggle.get());
+    }
+
+    // --- 0.9.2 safe getters (safe before specs load) ---------------------------------------------
+
+    public static boolean fieldEnabled() { return !SPEC.isLoaded() || FIELD_ENABLED.get(); }
+    public static boolean fieldPracticalCare() { return fieldEnabled() && (!SPEC.isLoaded() || FIELD_PRACTICAL_CARE.get()); }
+    public static boolean fieldMagicalLessons() { return fieldEnabled() && (!SPEC.isLoaded() || FIELD_MAGICAL_LESSONS.get()); }
+    public static boolean fieldIndependentStudy() { return fieldEnabled() && (!SPEC.isLoaded() || FIELD_INDEPENDENT_STUDY.get()); }
+    public static int fieldSupplyLimit() { return SPEC.isLoaded() ? FIELD_SUPPLY_LIMIT.get() : 6; }
+    public static int fieldChangeLockTicks() { return SPEC.isLoaded() ? FIELD_CHANGE_LOCK_TICKS.get() : 1200; }
+    public static int fieldObserveTicks() { return SPEC.isLoaded() ? FIELD_OBSERVE_TICKS.get() : 1200; }
+    public static int fieldInstructTicks() { return SPEC.isLoaded() ? FIELD_INSTRUCT_TICKS.get() : 60; }
+    public static int fieldTeachTicks() { return SPEC.isLoaded() ? FIELD_TEACH_TICKS.get() : 40; }
+    public static int fieldStudyTicks() { return SPEC.isLoaded() ? FIELD_STUDY_TICKS.get() : 100; }
+    public static boolean tomeItemEnabled() { return !SPEC.isLoaded() || SCHOOLS_ITEM_ENABLED.get(); }
+    public static int schoolCommandPermissionLevel() { return SPEC.isLoaded() ? SCHOOLS_COMMAND_PERMISSION.get() : 2; }
+
+    public static boolean mcaAllowUnscopedLoadouts() { return COMMON_SPEC.isLoaded() && MCA_ALLOW_UNSCOPED_LOADOUTS.get(); }
+    public static boolean mcaAutoRoles() { return isMcaCompatEnabled() && (!SPEC.isLoaded() || MCA_AUTO_ROLES.get()); }
+    public static boolean mcaMentors() { return isMcaCompatEnabled() && (!SPEC.isLoaded() || MCA_MENTORS.get()); }
+    public static boolean mcaNeighborAid() { return isMcaCompatEnabled() && (!SPEC.isLoaded() || MCA_NEIGHBOR_AID.get()); }
+    public static boolean mcaSocialFeedback() { return isMcaCompatEnabled() && (!SPEC.isLoaded() || MCA_SOCIAL_FEEDBACK.get()); }
+    public static boolean mcaBuildingBenefits() { return isMcaCompatEnabled() && (!SPEC.isLoaded() || MCA_BUILDING_BENEFITS.get()); }
+    public static int mcaFriendThresholdOverride() { return SPEC.isLoaded() ? MCA_FRIEND_THRESHOLD.get() : -1; }
+    public static int mcaMinTeachingMood() { return SPEC.isLoaded() ? MCA_MIN_TEACHING_MOOD.get() : -10; }
+    public static int mcaLessonHearts() { return SPEC.isLoaded() ? MCA_LESSON_HEARTS.get() : 2; }
+    public static int mcaRescueMood() { return SPEC.isLoaded() ? MCA_RESCUE_MOOD.get() : 1; }
+
+    public static int discoverPerTick() { return SPEC.isLoaded() ? PERFORMANCE_DISCOVER_PER_TICK.get() : 256; }
+    public static int aidScansPerTick() { return SPEC.isLoaded() ? PERFORMANCE_AID_SCANS_PER_TICK.get() : 16; }
+
+    public static boolean integrationConversationsEnabled() { return !COMMON_SPEC.isLoaded() || INTEGRATION_CONVERSATIONS.get(); }
+    public static boolean integrationMobCompatEnabled() { return !COMMON_SPEC.isLoaded() || INTEGRATION_MOB_COMPATIBILITY.get(); }
+    public static boolean integrationCrimeEnabled() { return !COMMON_SPEC.isLoaded() || INTEGRATION_CRIME.get(); }
+    public static boolean integrationKingdomsEnabled() { return !COMMON_SPEC.isLoaded() || INTEGRATION_KINGDOMS.get(); }
+    public static boolean integrationActivitiesEnabled() { return !COMMON_SPEC.isLoaded() || INTEGRATION_ACTIVITIES.get(); }
+
+    public static boolean clientCompact() { return CLIENT_SPEC.isLoaded() && CLIENT_COMPACT.get(); }
+    public static boolean clientHighContrast() { return CLIENT_SPEC.isLoaded() && CLIENT_HIGH_CONTRAST.get(); }
+    public static boolean clientReducedMotion() { return CLIENT_SPEC.isLoaded() && CLIENT_REDUCED_MOTION.get(); }
+    public static boolean clientShowHints() { return !CLIENT_SPEC.isLoaded() || CLIENT_SHOW_HINTS.get(); }
+    public static float clientVolumeScalar() {
+        double v = CLIENT_SPEC.isLoaded() ? CLIENT_VOLUME.get() : 0.5D;
+        return (float) Math.max(0.0D, Math.min(1.0D, v)) * 2.0F; // 0.5 default -> 1.0x listed volumes
     }
 
     /**

@@ -1,28 +1,32 @@
 package com.otectus.magicnpcs.integration.irons;
 
 import com.otectus.magicnpcs.MagicNpcs;
-import com.otectus.magicnpcs.command.MagicNpcsCommands;
 import com.otectus.magicnpcs.api.event.MagicNpcSchoolChangedEvent;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.SchoolAssignResult;
 import com.otectus.magicnpcs.core.SchoolData;
-import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
+import com.otectus.magicnpcs.core.assignment.ActorPolicy;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.assignment.PlanResult;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
 import com.otectus.magicnpcs.core.caster.ReconcileReason;
 import com.otectus.magicnpcs.core.caster.ReconcileResult;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.LoadoutResolution;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
+import com.otectus.magicnpcs.core.persistence.FieldRecords;
+import com.otectus.magicnpcs.core.runtime.ServerContext;
 import io.redspace.ironsspellbooks.api.registry.AttributeRegistry;
 import io.redspace.ironsspellbooks.api.registry.SchoolRegistry;
+import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.api.spells.SchoolType;
 import io.redspace.ironsspellbooks.capabilities.magic.MagicManager;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -36,144 +40,81 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
+import java.util.Set;
 
 /**
- * FORGE-bus handler driving the universal casting path: registers the loadout datapack listener, hands
- * every lifecycle event to {@link CasterReconciler}, and ticks our own mana regen (Iron's does not
- * regen foreign mobs — ADR 0001). Max-mana is scaled by the per-mob {@link NpcAdapters adapter} (e.g.
- * Recruits rank) and re-scaled on the regen cadence so it tracks level-ups.
+ * FORGE-bus handler driving Iron's spellcasting reconciliation, mana upkeep, and audit ticking.
  *
- * <p>Server-side only; gated by {@link MagicNpcsConfig}.
+ * <p>Delegates indexing, coalesced priority queues, and staggered discovery to {@link ServerContext}
+ * (R03, A09, A11) and snapshots durable economy state into {@link FieldRecords} (R08, A10).
+ * Neutral commands, reload listeners for {@code field_lessons}/{@code resident_roles}, and School Tome
+ * routing live in {@link MagicNpcs} / {@code core/training/} so standalone no-Iron's installs work fully.
  */
 public class IronsSpellcasterHandler {
 
-    /**
-     * How often a professionless villager is re-checked for eligibility. Villagers spawn (and are bred)
-     * with profession {@code minecraft:none} and take a job later, but goal injection only happened at
-     * join — so profession-scoped loadouts and profession→school mappings never applied to naturally
-     * spawned villagers (backlog B2/B3). Five seconds is imperceptible and the check is a goal-list walk.
-     */
-    private static final int VILLAGER_RECHECK_TICKS = 100;
-
     static final ResourceLocation NO_PROFESSION = new ResourceLocation("minecraft", "none");
 
-    /**
-     * Vanilla scoreboard tag stamped on any mob a player manually assigned a school to. It exists so
-     * {@code mayHaveSchoolData} can recognise an arbitrary tomed mob (a zombie, a witch) without
-     * reading persistent data, which would create it. Doubles as a usable selector:
-     * {@code @e[tag=magicnpcs.school]}.
-     */
+    /** Vanilla scoreboard tag stamped on any mob a player manually assigned/stopped a school on. */
     public static final String MANUAL_SCHOOL_TAG = "magicnpcs.school";
 
-    /**
-     * Mobs queued for reconciliation after a reload or config change, drained a bounded number per
-     * server tick.
-     *
-     * <p>A reload must re-evaluate <em>every</em> loaded mob, not just the ones that already have our
-     * goal — that precondition is exactly why a skeleton loaded before the datapack was added never
-     * became a caster however many times the player ran {@code /reload} (audit RLD-001). Doing that
-     * inline would mean an unbounded entity scan on the reload thread, so it is queued instead and
-     * reported when it finishes.
-     */
-    private static final Deque<QueuedReconcile> PENDING = new ArrayDeque<>();
+    /** Register the Iron's runtime hook on {@link HostPolicyHooks} once when Iron's integration loads. */
+    static void registerHostHook() {
+        HostPolicyHooks.setIronsHook(new IronsHostHookImpl());
+    }
 
-    /**
-     * The entity ids currently sitting in {@link #PENDING}, so a repeated request for the same mob
-     * collapses into one reconcile.
-     *
-     * <p>Needed because {@link #requestReconcile} is driven by another mod's events: CustomNPCs
-     * rebuilds an NPC's AI on a fixed cadence and can ask for the same mob many times before the
-     * queue is next drained, and a deque has no membership test of its own.
-     */
-    private static final java.util.Set<UUID> PENDING_IDS = new java.util.HashSet<>();
-    private static int pendingInstalled;
-    private static int pendingRemoved;
-    private static int pendingFailed;
-    private static int pendingGeneration;
-
-    private record QueuedReconcile(ServerLevel level, UUID entityId, ReconcileReason reason) {}
-
-    /**
-     * Reconcile the checked-in spell manifest against the registry Iron's actually built, once the
-     * server is up and every mod has registered. Logs a WARN per stale row; see
-     * {@link ManifestReconciler}.
-     */
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
         ManifestReconciler.runOnce();
     }
 
     @SubscribeEvent
+    public void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        CasterReconciler.clearClampWarnings();
+    }
+
+    @SubscribeEvent
     public void onAddReloadListener(AddReloadListenerEvent event) {
-        // Manifests first: the loadout validation and the school pools that follow in this same reload
-        // must see the capabilities the new datapack declares, not the previous reload's.
-        event.addListener(new com.otectus.magicnpcs.core.spell.SpellManifestLoader());
-        event.addListener(new LoadoutManager());
-        // Report school pool composition once per reload, so a school that can never be assigned is
-        // visible in the log without anyone running a command (W4).
+        // Report school pool composition once per reload after manifests & loadouts load.
         event.addListener(new SchoolPoolReporter());
     }
 
-    /**
-     * Reconcile every loaded mob after a datapack reload.
-     *
-     * <p>Fires on datapack sync (which follows a reload) rather than on the reload listener itself,
-     * because the listener runs before the new catalog is published.
-     */
     @SubscribeEvent
     public void onDatapackSync(OnDatapackSyncEvent event) {
         if (event.getPlayer() != null) {
-            return; // per-player login sync, not a reload — nothing to reconcile
+            return;
         }
         queueAllLoadedMobs(event.getPlayerList().getServer(), ReconcileReason.DATAPACK_RELOAD);
     }
 
     /**
-     * Queue every loaded mob for reconciliation.
-     *
-     * <p>Public so the config-reload listener and {@code /magicnpcs reconcile} use the same path: a
-     * transition that only some callers apply is a transition that will be wrong somewhere.
+     * Queue every indexed loaded mob for reconciliation via {@link ServerContext} (never synchronous
+     * full-world {@code level.getAllEntities()} iteration when the index is active, R03).
      */
     public static void queueAllLoadedMobs(MinecraftServer server, ReconcileReason reason) {
         if (server == null) {
             return;
         }
-        PENDING.clear();
-        PENDING_IDS.clear();
-        pendingInstalled = 0;
-        pendingRemoved = 0;
-        pendingFailed = 0;
-        pendingGeneration = LoadoutManager.generation();
-        int queued = 0;
-        for (ServerLevel level : server.getAllLevels()) {
-            for (Entity entity : level.getAllEntities()) {
-                if (entity instanceof Mob mob) {
-                    PENDING.add(new QueuedReconcile(level, mob.getUUID(), reason));
-                    PENDING_IDS.add(mob.getUUID());
-                    queued++;
-                }
+        ServerContext ctx = ServerContext.current();
+        if (ctx != null && ctx.server() == server) {
+            ctx.bumpCatalogEpoch();
+            boolean urgent = (reason == ReconcileReason.CONFIG_RELOAD || reason == ReconcileReason.ADMIN_COMMAND);
+            int queued = ctx.enqueueAllIndexed(reason, urgent);
+            if (queued > 0 || MagicNpcsConfig.debugLogging()) {
+                MagicNpcs.LOGGER.info("[magicnpcs] {} — queued {} indexed mob(s) for reconciliation "
+                                + "(catalog generation {})",
+                        reason.name().toLowerCase(Locale.ROOT), queued, LoadoutManager.generation());
             }
         }
-        MagicNpcs.LOGGER.info("[magicnpcs] {} — queued {} loaded mob(s) for reconciliation "
-                        + "against catalog generation {}",
-                reason.name().toLowerCase(Locale.ROOT), queued, pendingGeneration);
     }
 
-    /**
-     * Step the spell audit, when one is running. Kept apart from the reconcile tick because it is an
-     * operator tool with a very different failure mode: an audit that throws must not take the queue
-     * that keeps every caster's goal correct down with it.
-     */
     @SubscribeEvent
     public void onAuditTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -182,83 +123,130 @@ public class IronsSpellcasterHandler {
         SpellAuditRun.active().ifPresent(run -> run.tick(event.getServer()));
     }
 
-    /** Drain the reconciliation queue in bounded batches so a large world does not stall a tick. */
+    /** Drain bounded reconciliation queue, step detached casts, and run staggered contextual discovery. */
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
-        // Casts nobody's goal owns (an Easy NPC dialog button, a scripted action) still have to be
-        // advanced to completion, or they charge mana and hang mid-channel forever.
         DetachedCastDriver.tickAll();
-        if (PENDING.isEmpty()) {
+        ServerContext ctx = ServerContext.current();
+        if (ctx == null) {
             return;
         }
+
+        // 1. Drain urgent then routine reconcile work up to general.reconcileBatchSize.
         int budget = MagicNpcsConfig.reconcileBatchSize();
-        while (budget-- > 0 && !PENDING.isEmpty()) {
-            QueuedReconcile queued = PENDING.poll();
-            PENDING_IDS.remove(queued.entityId());
-            Mob mob;
-            try {
-                // A queued entry outlives the tick it was made on, so its level may have unloaded and
-                // its entity may be gone. Neither is an error worth failing a reconcile pass over.
-                Entity entity = queued.level().getEntity(queued.entityId());
-                if (!(entity instanceof Mob found) || !found.isAlive()) {
-                    continue;
-                }
-                mob = found;
-            } catch (Exception ex) {
-                MagicNpcs.LOGGER.debug("[magicnpcs] skipping queued reconcile for {}: {}",
-                        queued.entityId(), ex.toString());
-                continue;
-            }
-            ReconcileResult result = CasterReconciler.reconcile(mob, queued.reason());
-            switch (result.outcome()) {
-                case INSTALLED, UPDATED -> pendingInstalled++;
-                case REMOVED -> pendingRemoved++;
-                case FAILED -> pendingFailed++;
-                default -> { /* UNCHANGED / NOT_APPLICABLE are the common case; do not count them */ }
-            }
+        List<ServerContext.ResolvedWork> batch = ctx.pollBatch(budget);
+        for (ServerContext.ResolvedWork work : batch) {
+            CasterReconciler.reconcile(work.mob(), work.reason());
         }
-        if (PENDING.isEmpty() && (pendingInstalled > 0 || pendingRemoved > 0 || pendingFailed > 0)) {
-            MagicNpcs.LOGGER.info("[magicnpcs] reconciliation complete (generation {}): "
-                            + "{} caster(s) installed or updated, {} removed, {} failed",
-                    pendingGeneration, pendingInstalled, pendingRemoved, pendingFailed);
-            if (pendingFailed > 0) {
-                MagicNpcs.LOGGER.warn("[magicnpcs] {} mob(s) could not be reconciled. Run "
-                        + "/magicnpcs why on one of them for the reason.", pendingFailed);
-            }
-            pendingInstalled = 0;
-            pendingRemoved = 0;
-            pendingFailed = 0;
+
+        // 2. Staggered 100-tick discovery for villager career changes, recruit rank promotions,
+        //    dynamic contextual conditions (time/weather/biome/raid), and lost owned goals (A11 / R09).
+        List<Mob> due = ctx.collectDueDiscoveryMobs(MagicNpcsConfig.discoverPerTick());
+        for (Mob mob : due) {
+            checkPeriodicRefresh(mob, ctx);
         }
     }
 
-    /**
-     * Ask for {@code mob} to be reconciled on a later server tick.
-     *
-     * <p>The one entry point for compat code that has noticed something outside Magic NPCs disturbed
-     * a caster. It only enqueues — no goal-selector access, no reconcile — so it is safe to call from
-     * inside another mod's event handler, where mutating the AI would be a concurrent modification of
-     * the very selector that mod is iterating. Requests for a mob already queued are dropped.
-     */
-    public static void requestReconcile(Mob mob, ReconcileReason reason) {
-        if (mob == null || !(mob.level() instanceof ServerLevel level)) {
+    private static void checkPeriodicRefresh(Mob mob, ServerContext ctx) {
+        if (!mob.isAlive() || mob.isRemoved()) {
             return;
         }
-        if (PENDING_IDS.add(mob.getUUID())) {
-            PENDING.add(new QueuedReconcile(level, mob.getUUID(), reason));
+        ManagedCasterState state = ManagedCasterState.peek(mob);
+        if (state != null && state.heldForTest()) {
+            return;
+        }
+
+        // Repair missing/duplicate owned goals next tick (A04 / R03).
+        if (state != null && state.owned().installedPlan() != null && !CasterReconciler.ownedGoalsIntact(mob)) {
+            ctx.enqueue(mob, ReconcileReason.ADMIN_COMMAND, true);
+            return;
+        }
+
+        // Recruit / progression rank change (A11 / R13: crossing minRankToCast refreshes prior non-caster!).
+        int liveLevel = NpcAdapters.resolve(mob).level(mob);
+        if (state != null && state.lastKnownAdapterLevel() >= 0 && liveLevel != state.lastKnownAdapterLevel()) {
+            state.setLastKnownAdapterLevel(liveLevel);
+            if (SchoolData.mode(mob) == SchoolData.Mode.AUTO && SchoolData.getSchool(mob) == null
+                    && SchoolData.hasRolled(mob)) {
+                SchoolData.clear(mob);
+            }
+            ctx.enqueue(mob, ReconcileReason.PROFESSION_CHANGE, false);
+            return;
+        }
+
+        // Villager & MCA resident career / guard / village relocation change (A11 / R12).
+        boolean isMca = ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT;
+        if (isMca || mob instanceof Villager) {
+            ResourceLocation nowProf = currentProfession(mob);
+            if (isMca && state != null && state.hasTrackedResidentSnapshot()) {
+                HostPolicyHooks.McaHook mca = HostPolicyHooks.mca().orElse(null);
+                int nowVillage = mca == null ? Integer.MIN_VALUE : mca.homeVillageId(mob).orElse(Integer.MIN_VALUE);
+                boolean nowGuard = mca != null && mca.isGuard(mob);
+                if (!java.util.Objects.equals(state.lastKnownProfession(), nowProf)
+                        || state.lastKnownVillageId() != nowVillage
+                        || state.lastKnownGuardState() != nowGuard) {
+                    state.updateResidentSnapshot(nowProf, nowVillage, nowGuard);
+                    if (!SchoolData.isManual(mob) && SchoolData.getRolledProfession(mob) != null
+                            && !java.util.Objects.equals(SchoolData.getRolledProfession(mob), nowProf)) {
+                        SchoolData.clear(mob);
+                    }
+                    ctx.enqueue(mob, ReconcileReason.PROFESSION_CHANGE, false);
+                    return;
+                }
+            }
+            ResourceLocation rolledProf = SchoolData.getRolledProfession(mob);
+            if (NO_PROFESSION.equals(nowProf)) {
+                // Suspend profession-scoped AUTO casting while professionless without clearing record.
+                if (state != null && state.owned().installedPlan() != null
+                        && SchoolData.mode(mob) == SchoolData.Mode.AUTO) {
+                    ctx.enqueue(mob, ReconcileReason.PROFESSION_CHANGE, false);
+                }
+                return;
+            }
+            if (rolledProf != null && !rolledProf.equals(nowProf) && !SchoolData.isManual(mob)) {
+                SchoolData.clear(mob);
+                ctx.enqueue(mob, ReconcileReason.PROFESSION_CHANGE, false);
+                return;
+            }
+            if (state == null || state.owned().installedPlan() == null) {
+                ctx.enqueue(mob, ReconcileReason.PROFESSION_CHANGE, false);
+                return;
+            }
+        }
+
+        // Contextual loadout condition refresh (time/weather/biome/raid, A11 / R09).
+        ResourceLocation type = EntityType.getKey(mob.getType());
+        if (LoadoutManager.hasAnyFor(type)) {
+            for (SpellcasterLoadout l : LoadoutManager.loadoutsFor(type)) {
+                if (l.conditions() != null && l.conditions().hasDynamicWorldTerms()) {
+                    ctx.enqueue(mob, ReconcileReason.CONFIG_RELOAD, false);
+                    return;
+                }
+            }
         }
     }
 
-    /** @return how many mobs are still queued, for {@code /magicnpcs config}. */
-    public static int pendingReconciles() {
-        return PENDING.size();
+    public static void requestReconcile(Mob mob, ReconcileReason reason) {
+        if (mob == null || !(mob.level() instanceof ServerLevel)) {
+            return;
+        }
+        ServerContext ctx = ServerContext.current();
+        if (ctx != null) {
+            boolean urgent = (reason == ReconcileReason.CUSTOMNPCS_AI_REBUILD
+                    || reason == ReconcileReason.MANUAL_SCHOOL
+                    || reason == ReconcileReason.ADMIN_COMMAND
+                    || reason == ReconcileReason.EASY_NPC_OBJECTIVE
+                    || reason == ReconcileReason.EASY_NPC_STATE);
+            ctx.enqueue(mob, reason, urgent);
+        }
     }
 
-    @SubscribeEvent
-    public void onRegisterCommands(net.minecraftforge.event.RegisterCommandsEvent event) {
-        MagicNpcsCommands.register(event.getDispatcher());
+    public static int pendingReconciles() {
+        ServerContext ctx = ServerContext.current();
+        return ctx == null ? 0 : ctx.pendingCount();
     }
 
     @SubscribeEvent
@@ -266,46 +254,44 @@ public class IronsSpellcasterHandler {
         if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)) {
             return;
         }
-        // A wind-up that never finished (unload, death, server stop) leaves the persisted glow behind.
-        // Joining the level is the first moment we can see and undo that.
         com.otectus.magicnpcs.core.feedback.Telegraphs.clearStrandedGlow(mob);
         CasterReconciler.reconcile(mob, ReconcileReason.ENTITY_JOIN);
     }
 
-    /** Drop a mob's managed state when it leaves the world, so the tracking map cannot grow forever. */
     @SubscribeEvent
     public void onEntityLeave(EntityLeaveLevelEvent event) {
-        if (!event.getLevel().isClientSide() && event.getEntity() instanceof Mob mob) {
-            ManagedCasterState.forget(mob);
+        if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)) {
+            return;
         }
+        // Snapshot live mana into durable FieldRecords before forgetting in-memory state (A10 / R08).
+        ManagedCasterState state = ManagedCasterState.peek(mob);
+        if (state != null) {
+            IronsBridge.snapshotEconomy(mob);
+        }
+        ManagedCasterState.forget(mob);
     }
 
     /**
-     * Assign (or re-assign) a school to a specific mob and rebuild its casting goal. Used by the
-     * command and the School Tome item.
-     *
-     * @return why it succeeded or failed — a boolean could not tell a caller whether the school was
-     *         unknown, disallowed, or simply empty under the current caps (W4)
+     * Transactional manual school assignment (A02 / R02): preflights the proposed school BEFORE
+     * mutating {@link SchoolData} or tags, snapshots the prior AUTO decision on first manual edit,
+     * and rolls back cleanly if commit fails — never announcing an uncommitted school change!
      */
     public static SchoolAssignResult applySchool(Mob mob, ResourceLocation schoolId) {
         return applySchool(mob, schoolId, MagicNpcSchoolChangedEvent.ChangeSource.COMMAND);
     }
 
-    /**
-     * As {@link #applySchool(Mob, ResourceLocation)}, naming what asked for the change so the school
-     * event a listener or a script sees says whether this was the Tome, a command, or a script.
-     */
     public static SchoolAssignResult applySchool(Mob mob, ResourceLocation schoolId,
                                                  MagicNpcSchoolChangedEvent.ChangeSource source) {
         if (!MagicNpcsConfig.SCHOOLS_ENABLED.get()) {
             return SchoolAssignResult.SCHOOLS_DISABLED;
         }
-        // Before SchoolData.set writes anything. An NPC whose framework this mod declines to manage
-        // must not acquire a saved school it will never be able to act on — and the write itself is
-        // what 0.9.0 let through, ahead of a reconcile that would have refused (roadmap MN-002).
         SchoolAssignResult framework = frameworkRefusal(mob);
         if (framework != null) {
             return framework;
+        }
+        ActorPolicy.EligibilityVerdict elig = ActorPolicy.checkEligibility(mob, true);
+        if (!elig.allowed()) {
+            return SchoolAssignResult.NO_CASTABLE_SPELLS;
         }
         SchoolType school = SchoolRegistry.getSchool(schoolId);
         if (school == null) {
@@ -314,32 +300,42 @@ public class IronsSpellcasterHandler {
         if (!MagicNpcsConfig.allowedSchoolIds().contains(schoolId)) {
             return SchoolAssignResult.SCHOOL_NOT_ALLOWED;
         }
-        if (SchoolSpellPool.buildLoadout(school, mob) == null) {
+
+        // Preflight BEFORE any NBT write (A02 / R02)!
+        PlanResult preview = ResolvedPlanFactory.previewManualSchool(mob, schoolId);
+        if (!preview.hasActiveCasting()) {
             return SchoolAssignResult.NO_CASTABLE_SPELLS;
         }
+
+        // Snapshot prior AUTO decision before first manual mutation (§7 R02).
+        captureSuspendedAutoBeforeManual(mob);
+        String prevRaw = SchoolData.getRaw(mob);
+        boolean prevManual = SchoolData.isManual(mob);
+        boolean hadTag = mob.getTags().contains(MANUAL_SCHOOL_TAG);
+
+        // Reset any prior foreign attribute conflict after fresh explicit authorization (§7 R03).
+        ManagedCasterState peeked = ManagedCasterState.peek(mob);
+        if (peeked != null) {
+            peeked.owned().resetForeignAttributeConflicts();
+        }
+
+        // Commit school + tag, then reconcile. If reconcile fails, restore prior state silently!
         SchoolData.set(mob, schoolId, true, source);
         mob.addTag(MANUAL_SCHOOL_TAG);
-        // Reconcile rather than apply directly: one code path decides what a mob should be running,
-        // so a manual assignment cannot drift from what a reload or a join would have produced.
         ReconcileResult result = CasterReconciler.reconcile(mob, ReconcileReason.MANUAL_SCHOOL);
-        return result.casterInstalled() ? SchoolAssignResult.OK : SchoolAssignResult.NO_CASTABLE_SPELLS;
+        if (!result.casterInstalled()) {
+            restorePriorSchoolData(mob, prevRaw, prevManual, hadTag);
+            CasterReconciler.reconcile(mob, ReconcileReason.MANUAL_SCHOOL);
+            return SchoolAssignResult.NO_CASTABLE_SPELLS;
+        }
+        recordMcaIntentBackup(mob, "MANUAL_SCHOOL", schoolId, preview.plan().sourceId());
+        return SchoolAssignResult.OK;
     }
 
-    /**
-     * Mark a mob as a sticky non-caster and remove its casting goal. "Clear" means "stop casting" and
-     * must persist — using {@link SchoolData#markNonCaster} (not {@code clear}) keeps it from
-     * re-rolling into a caster on the next chunk reload. Re-enable later via {@code set}/{@code reroll}
-     * /the Tome, or return it to automatic with {@code /magicnpcs school auto}.
-     */
     public static void clearSchool(Mob mob) {
         clearSchool(mob, MagicNpcSchoolChangedEvent.ChangeSource.COMMAND);
     }
 
-    /**
-     * @return the refusal to report for {@code mob}'s NPC framework, or {@code null} when it may be
-     *         managed. Shared by every mutation route so the command, the Tome and a script cannot
-     *         disagree about which NPCs this mod is allowed to write to.
-     */
     public static SchoolAssignResult frameworkRefusal(Mob mob) {
         com.otectus.magicnpcs.core.caster.FrameworkEligibility.Verdict verdict =
                 com.otectus.magicnpcs.core.caster.FrameworkEligibility.check(mob);
@@ -353,238 +349,168 @@ public class IronsSpellcasterHandler {
         };
     }
 
-    /**
-     * As {@link #clearSchool(Mob)}, naming what asked for it.
-     *
-     * <p>Gated like the assignment route, and for the same reason: "clear" is a write too. Its refusal
-     * is silent here because the method has no result type; the command and Tome consumers report the
-     * framework refusal from {@link #frameworkRefusal} before calling it.
-     */
     public static void clearSchool(Mob mob, MagicNpcSchoolChangedEvent.ChangeSource source) {
-        if (frameworkRefusal(mob) != null) {
+        if (frameworkRefusal(mob) != null || !ActorPolicy.checkEligibility(mob, false).allowed()) {
             return;
         }
+        captureSuspendedAutoBeforeManual(mob);
         SchoolData.markNonCaster(mob, true, source);
         mob.addTag(MANUAL_SCHOOL_TAG);
         CasterReconciler.removeSelfDefense(mob);
         CasterReconciler.reconcile(mob, ReconcileReason.MANUAL_SCHOOL);
+        recordMcaIntentBackup(mob, "MANUAL_DISABLED", null, null);
     }
 
-    /**
-     * Return a mob to automatic assignment, undoing a manual school or a manual clear.
-     *
-     * <p>0.6.1 had no way back: once a player had used the Tome or the command, the only options were
-     * another school or a permanent clear, so "I set that by mistake" was unrecoverable (audit
-     * "manual override fallback defect").
-     */
     public static void resetSchoolToAuto(Mob mob) {
         resetSchoolToAuto(mob, MagicNpcSchoolChangedEvent.ChangeSource.COMMAND);
     }
 
     /**
-     * As {@link #resetSchoolToAuto(Mob)}, naming what asked for it.
-     *
-     * <p>Gated like the other two mutation routes. Returning an unmanageable NPC to automatic would
-     * discard the author's saved assignment in exchange for an assignment this mod has already
-     * refused to make, which is a worse outcome than leaving the saved choice alone.
+     * Return a mob to AUTO, restoring its previously saved AUTO decision when its profession still
+     * matches (§7 R02 / A20).
      */
     public static void resetSchoolToAuto(Mob mob, MagicNpcSchoolChangedEvent.ChangeSource source) {
-        if (frameworkRefusal(mob) != null) {
+        if (frameworkRefusal(mob) != null || !ActorPolicy.checkEligibility(mob, false).allowed()) {
             return;
         }
         SchoolData.returnToAuto(mob, source);
         mob.removeTag(MANUAL_SCHOOL_TAG);
+
+        // Restore valid suspended AUTO decision if saved for the current profession.
+        if (mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null) {
+                FieldRecords.ActorRecord ar = records.peekActor(mob.getUUID());
+                if (ar != null && ar.hasSuspendedAutoDecision()) {
+                    ResourceLocation curProf = currentProfession(mob);
+                    if (ar.suspendedAutoProfession() == null
+                            || ar.suspendedAutoProfession().equals(curProf)) {
+                        if (ar.suspendedAutoSchool() != null) {
+                            SchoolData.set(mob, ar.suspendedAutoSchool(), false,
+                                    MagicNpcSchoolChangedEvent.ChangeSource.RETURN_TO_AUTO);
+                        } else if (ar.suspendedAutoNonCaster()) {
+                            SchoolData.markNonCaster(mob, false,
+                                    MagicNpcSchoolChangedEvent.ChangeSource.RETURN_TO_AUTO);
+                        }
+                    }
+                    ar.clearSuspendedAuto();
+                    records.markModified();
+                }
+            }
+        }
         CasterReconciler.reconcile(mob, ReconcileReason.MANUAL_SCHOOL);
+        recordMcaIntentBackup(mob, "AUTO", SchoolData.getSchool(mob), null);
     }
 
-    /**
-     * Mana upkeep for actual casters only.
-     *
-     * <p>Before 0.6.0 this ran a full {@link LoadoutManager#resolve} — two list allocations plus a biome
-     * lookup and a raid query — for <em>every</em> mob in the world, twenty times a second, and read
-     * (and thereby created) persistent NBT on each one (backlog B1/B11). It now early-outs on the regen
-     * cadence first, then asks the mob's own goal list, which costs a short walk and touches no NBT.
-     */
+    private static void captureSuspendedAutoBeforeManual(Mob mob) {
+        if (SchoolData.mode(mob) != SchoolData.Mode.AUTO || !(mob.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        FieldRecords records = FieldRecords.get(sl);
+        if (records == null || records.isReadOnly()) {
+            return;
+        }
+        ResourceLocation curSchool = SchoolData.getSchool(mob);
+        boolean wasNonCaster = curSchool == null && SchoolData.hasRolled(mob);
+        if (curSchool != null || wasNonCaster) {
+            FieldRecords.ActorRecord ar = records.getOrCreateActor(
+                    mob.getUUID(), CasterReconciler.domainOf(mob), sl.getSeed(), ManagedCasterState.gameTime(mob));
+            ar.saveSuspendedAuto(curSchool, wasNonCaster, currentProfession(mob));
+            records.markModified();
+        }
+    }
+
+    private static void restorePriorSchoolData(Mob mob, String prevRaw, boolean prevManual, boolean hadTag) {
+        if (prevRaw == null) {
+            SchoolData.clear(mob, MagicNpcSchoolChangedEvent.ChangeSource.RETURN_TO_AUTO);
+        } else if (SchoolData.NONE.equals(prevRaw)) {
+            SchoolData.markNonCaster(mob, prevManual, MagicNpcSchoolChangedEvent.ChangeSource.RETURN_TO_AUTO);
+        } else {
+            ResourceLocation id = ResourceLocation.tryParse(prevRaw);
+            if (id != null) {
+                SchoolData.set(mob, id, prevManual, MagicNpcSchoolChangedEvent.ChangeSource.RETURN_TO_AUTO);
+            }
+        }
+        if (!hadTag) {
+            mob.removeTag(MANUAL_SCHOOL_TAG);
+        }
+    }
+
+    private static void recordMcaIntentBackup(Mob mob, String mode, ResourceLocation school, ResourceLocation source) {
+        if (ActorPolicy.classify(mob) != ActorPolicy.SubjectClass.MCA_RESIDENT
+                || !(mob.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        FieldRecords records = FieldRecords.get(sl);
+        if (records != null && !records.isReadOnly()) {
+            FieldRecords.ActorRecord ar = records.getOrCreateActor(
+                    mob.getUUID(), "mca", sl.getSeed(), ManagedCasterState.gameTime(mob));
+            ar.setMcaIntentBackup(mode, school, source);
+            records.markModified();
+        }
+    }
+
     @SubscribeEvent
     public void onLivingTick(LivingEvent.LivingTickEvent event) {
         if (event.getEntity().level().isClientSide()
                 || !(event.getEntity() instanceof Mob mob)
-                || !MagicNpcsConfig.ENABLE_SPELLCASTING.get()) {
+                || !MagicNpcsConfig.spellcastingEnabled()) {
             return;
+        }
+        // Track horizontal stillness for clear_shot (velocity^2 <= 0.0025 for 4 consecutive ticks, §6 R07).
+        ManagedCasterState peeked = ManagedCasterState.peek(mob);
+        if (peeked != null) {
+            var delta = mob.getDeltaMovement();
+            peeked.updateStationary(delta.x * delta.x + delta.z * delta.z);
         }
         if (mob.tickCount % MagicManager.MANA_REGEN_TICKS != 0) {
             return;
         }
-        maybeRecheckVillager(mob);
         NpcSpellAttackGoal goal = CasterReconciler.findSpellGoal(mob);
         if (goal == null) {
             return;
         }
-        rescaleMaxMana(mob, goal.loadout().maxMana()); // track adapter changes (e.g. recruit level-ups)
+        rescaleMaxMana(mob, goal.loadout().maxMana());
         IronsBridge.tickRegen(mob);
-    }
-
-    /**
-     * Re-attempt reconciliation for a villager that had no profession when it joined the world. Runs on
-     * a slow cadence and only for villagers, so the cost is a goal-list walk every five seconds per
-     * unemployed villager.
-     */
-    private static void maybeRecheckVillager(Mob mob) {
-        if (!(mob instanceof Villager villager)
-                || mob.tickCount % VILLAGER_RECHECK_TICKS != 0
-                || NO_PROFESSION.equals(professionOf(villager))) {
-            return;
-        }
-        // A villager that took a job since it joined needs its first resolution; a villager that
-        // *changed* job needs a fresh one. Before 0.6.1 only the former worked, because tryInject
-        // no-oped whenever a goal was present — so a farmer who became a cleric kept casting (or not
-        // casting) as a farmer for life.
-        if (professionChanged(mob)) {
-            if (SchoolData.isManual(mob)) {
-                return; // a player's explicit choice is not undone by a career change
-            }
-            SchoolData.clear(mob);
-        }
-        CasterReconciler.reconcile(mob, ReconcileReason.PROFESSION_CHANGE);
+        IronsBridge.snapshotEconomy(mob);
     }
 
     static ResourceLocation professionOf(Villager villager) {
         return BuiltInRegistries.VILLAGER_PROFESSION.getKey(villager.getVillagerData().getProfession());
     }
 
-    /**
-     * @return true if this villager's job differs from the one its assignment was decided under, so a
-     *         sticky non-caster mark or an old school must not be treated as final. A villager that has
-     *         since become professionless is not "changed" — it is between jobs, and re-rolling it as
-     *         {@code minecraft:none} would just discard a valid assignment.
-     */
+    private static ResourceLocation currentProfession(Mob mob) {
+        if (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+            return HostPolicyHooks.mca().map(h -> h.professionId(mob)).orElse(null);
+        }
+        return mob instanceof Villager v ? professionOf(v) : null;
+    }
+
+    static void recordResidentSnapshot(Mob mob, ManagedCasterState state) {
+        if (mob == null || state == null) {
+            return;
+        }
+        if (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+            HostPolicyHooks.McaHook mca = HostPolicyHooks.mca().orElse(null);
+            ResourceLocation prof = mca == null ? null : mca.professionId(mob);
+            int vid = mca == null ? Integer.MIN_VALUE : mca.homeVillageId(mob).orElse(Integer.MIN_VALUE);
+            boolean guard = mca != null && mca.isGuard(mob);
+            state.updateResidentSnapshot(prof, vid, guard);
+        } else if (mob instanceof Villager v) {
+            state.updateResidentSnapshot(professionOf(v), Integer.MIN_VALUE, false);
+        }
+    }
+
     static boolean professionChanged(Mob mob) {
-        if (!(mob instanceof Villager villager)) {
+        if (mob == null) {
             return false;
         }
-        ResourceLocation now = professionOf(villager);
-        if (NO_PROFESSION.equals(now)) {
+        ResourceLocation now = currentProfession(mob);
+        if (now == null || NO_PROFESSION.equals(now)) {
             return false;
         }
         ResourceLocation rolledFor = SchoolData.getRolledProfession(mob);
         return rolledFor != null && !rolledFor.equals(now);
-    }
-
-    /** Eligibility + caster-chance roll; persists the outcome. Returns the chosen school or null. */
-    static ResourceLocation rollSchool(Mob mob) {
-        NpcAdapter adapter = NpcAdapters.resolve(mob);
-        RandomSource rng = mob.getRandom();
-
-        // Progression NPC (a Villager Recruit, an Easy NPC, or any future adapter that publishes a
-        // policy). The settings come from the owning mod's adapter rather than being read here, so a
-        // second progression mod is no longer silently governed by the first one's config section.
-        NpcAdapter.SchoolRollPolicy policy = adapter.schoolRollPolicy(mob);
-        if (adapter.schoolAssignable(mob) && policy != null && policy.enabled()
-                && adapter.level(mob) >= policy.minLevel()) {
-            if (rng.nextDouble() < policy.casterChance()) {
-                ResourceLocation s = pickProgressionSchool(mob, adapter, policy, rng);
-                if (s != null) {
-                    SchoolData.set(mob, s);
-                    return s;
-                }
-            }
-            SchoolData.markNonCaster(mob);
-            return null;
-        }
-
-        // Villager (vanilla + profession mods extending Villager).
-        if (mob instanceof Villager villager && MagicNpcsConfig.SCHOOLS_VILLAGERS_ENABLED.get()) {
-            // A villager that has not taken a job yet is NOT rolled and NOT marked: EntityJoinLevelEvent
-            // fires while its profession is still minecraft:none, and marking it would sticky-bar it
-            // from ever becoming a caster (backlog B2). The tick handler re-checks it once it has a job.
-            ResourceLocation profession = professionOf(villager);
-            if (NO_PROFESSION.equals(profession)) {
-                return null;
-            }
-            ResourceLocation s = pickVillagerSchool(villager, rng);
-            if (s == null) {
-                // No school maps to this profession. That is a *config* state, not a verdict about this
-                // villager: sticky-marking here meant adding the profession to professionSchools later
-                // could never revive any existing villager.
-                return null;
-            }
-            SchoolData.setRolledProfession(mob, profession);
-            if (rng.nextDouble() < MagicNpcsConfig.SCHOOLS_VILLAGERS_CASTER_CHANCE.get()) {
-                SchoolData.set(mob, s);
-                return s;
-            }
-            // A lost caster-chance roll *is* a decided outcome, so it stays sticky for this profession.
-            SchoolData.markNonCaster(mob);
-            return null;
-        }
-
-        // Not eligible — leave persistent data untouched (don't tag every mob in the world).
-        return null;
-    }
-
-    private static ResourceLocation pickProgressionSchool(Mob mob, NpcAdapter adapter,
-                                                         NpcAdapter.SchoolRollPolicy policy,
-                                                         RandomSource rng) {
-        List<ResourceLocation> allowed = MagicNpcsConfig.allowedSchoolIds();
-        if (allowed.isEmpty()) {
-            return null;
-        }
-        String mode = policy.mode() == null ? "RANDOM" : policy.mode().toUpperCase(Locale.ROOT);
-        return switch (mode) {
-            case "BY_TYPE" -> {
-                Map<ResourceLocation, List<ResourceLocation>> map =
-                        MagicNpcsConfig.parsePairMap(policy.typeSchools());
-                List<ResourceLocation> opts = intersect(map.get(EntityType.getKey(mob.getType())), allowed);
-                yield (opts.isEmpty() ? allowed : opts).get(rng.nextInt(opts.isEmpty() ? allowed.size() : opts.size()));
-            }
-            case "BY_RANK" -> allowed.get(Math.floorMod(adapter.level(mob), allowed.size()));
-            default -> allowed.get(rng.nextInt(allowed.size())); // RANDOM
-        };
-    }
-
-    private static ResourceLocation pickVillagerSchool(Villager villager, RandomSource rng) {
-        List<ResourceLocation> allowed = MagicNpcsConfig.allowedSchoolIds();
-        if (allowed.isEmpty()) {
-            return null;
-        }
-        ResourceLocation profession = professionOf(villager);
-        Map<ResourceLocation, List<ResourceLocation>> map =
-                MagicNpcsConfig.parsePairMap(MagicNpcsConfig.SCHOOLS_VILLAGERS_PROFESSION_SCHOOLS.get());
-        List<ResourceLocation> opts = intersect(map.get(profession), allowed);
-        if (opts.isEmpty()) {
-            if (!MagicNpcsConfig.SCHOOLS_VILLAGERS_UNMAPPED_RANDOM.get()) {
-                return null; // unmapped profession, and random fallback disabled
-            }
-            opts = allowed;
-        }
-        // A villager that cannot acquire a target can only self-cast, so a school with no SUPPORT
-        // spell produces a caster that can never cast. Prefer one it can actually use.
-        if (SchoolSpellPool.needsSupport(villager)) {
-            List<ResourceLocation> usable = new ArrayList<>(opts.size());
-            for (ResourceLocation id : opts) {
-                SchoolType school = SchoolRegistry.getSchool(id);
-                if (school != null && SchoolSpellPool.hasSupportSpell(school)) {
-                    usable.add(id);
-                }
-            }
-            if (!usable.isEmpty()) {
-                opts = usable;
-            }
-        }
-        return opts.get(rng.nextInt(opts.size()));
-    }
-
-    private static List<ResourceLocation> intersect(List<ResourceLocation> wanted, List<ResourceLocation> allowed) {
-        if (wanted == null) {
-            return List.of();
-        }
-        List<ResourceLocation> out = new ArrayList<>();
-        for (ResourceLocation r : wanted) {
-            if (allowed.contains(r)) {
-                out.add(r);
-            }
-        }
-        return out;
     }
 
     private static void rescaleMaxMana(Mob mob, double baseMana) {
@@ -594,20 +520,21 @@ public class IronsSpellcasterHandler {
         }
         double desired = CasterReconciler.desiredMaxMana(mob, baseMana);
         if (Math.abs(maxMana.getBaseValue() - desired) > 0.5) {
+            ManagedCasterState state = ManagedCasterState.peek(mob);
+            if (state != null && !state.owned().tryClaimMaxManaWrite(maxMana.getBaseValue(), desired)) {
+                return; // respect foreign owner modification
+            }
             maxMana.setBaseValue(desired);
-            // Rescaling down leaves current mana above the new ceiling, and tickRegen early-outs at
-            // >= max, so nothing would ever bring it back into range.
+            if (state != null) {
+                state.owned().recordActualMaxManaBase(maxMana.getBaseValue());
+            }
             IronsBridge.clampMana(mob, maxMana.getValue());
+            IronsBridge.snapshotEconomy(mob);
         }
     }
 
-    /**
-     * Iron's-free view of one (or every allowed) school's generated spell pool, for
-     * {@code /magicnpcs school pool}. Lives here so {@code command/} needs no Iron's import.
-     *
-     * @param only a single school to report, or {@code null} for every allowed school
-     * @return the reports, or an empty list when the school id is unknown
-     */
+    // --- public & test helpers -------------------------------------------------------------------
+
     public static List<com.otectus.magicnpcs.core.diag.SchoolPoolReport> schoolPools(ResourceLocation only) {
         if (only == null) {
             return SchoolSpellPool.reportAll();
@@ -616,56 +543,205 @@ public class IronsSpellcasterHandler {
         return school == null ? List.of() : List.of(SchoolSpellPool.report(school));
     }
 
-    /**
-     * @return true if {@code schoolId} would currently produce a castable loadout for {@code mob}.
-     *         Used by {@code /magicnpcs school info} so a manual assignment that yields nothing today
-     *         is reported as such rather than described as active.
-     */
     public static boolean schoolIsUsable(Mob mob, ResourceLocation schoolId) {
-        return CasterReconciler.schoolLoadoutFor(mob, schoolId) != null;
+        return ResolvedPlanFactory.previewManualSchool(mob, schoolId).hasActiveCasting();
     }
 
-    /** Read-only resolution, for the School Tome's inspect message. */
     public static LoadoutResolution peekLoadout(Mob mob) {
         return LoadoutManager.peek(mob);
     }
 
-    /**
-     * Run the spawn-time school roll for {@code mob}, for GameTests. Package-private surface rather
-     * than a test-only branch inside {@link #rollSchool}, so the tested path is the real one.
-     */
     static ResourceLocation rollSchoolForTest(Mob mob) {
-        return rollSchool(mob);
+        PlanResult plan = ResolvedPlanFactory.planForCommit(mob);
+        return plan.plan() == null ? null : plan.plan().schoolId();
     }
 
-    /**
-     * Drop {@code mob}'s casting goal and reconcile it, reproducing what a chunk reload does — goals
-     * are not persisted, so every reload re-runs reconciliation. Used by GameTests to assert that a
-     * manual assignment survives that round trip.
-     */
     static void reinjectForTest(Mob mob) {
         CasterReconciler.removeSpellGoals(mob);
         ManagedCasterState.forget(mob);
         CasterReconciler.reconcile(mob, ReconcileReason.TEST);
     }
 
-    /** @return our built-in casting goal on {@code mob}, or {@code null}. */
     public static NpcSpellAttackGoal findSpellGoal(Mob mob) {
         return CasterReconciler.findSpellGoal(mob);
     }
 
-    /** @return the {@link WrappedGoal} wrapping any casting goal we injected, or {@code null}. */
     public static WrappedGoal findWrappedSpellGoal(Mob mob) {
         return CasterReconciler.findWrappedSpellGoal(mob);
     }
 
-    /** Any casting goal we may have injected. */
     public static boolean isOurSpellGoal(Goal goal) {
         return CasterReconciler.isOurSpellGoal(goal);
     }
 
-    /** @return a loadout synthesized from {@code schoolId}, or null if unknown/disallowed/empty. */
     static SpellcasterLoadout schoolLoadoutFor(Mob mob, ResourceLocation schoolId) {
         return CasterReconciler.schoolLoadoutFor(mob, schoolId);
+    }
+
+    // --- Neutral HostPolicyHooks.IronsHook implementation ----------------------------------------
+
+    private static final class IronsHostHookImpl implements HostPolicyHooks.IronsHook {
+        @Override
+        public boolean isLoaded() { return true; }
+
+        @Override
+        public boolean isNativeMagicEntity(Entity entity) {
+            return IronsBridge.isNativeMagicEntity(entity);
+        }
+
+        @Override
+        public boolean hasManaAttributes(Mob mob) {
+            return mob.getAttribute(AttributeRegistry.MAX_MANA.get()) != null
+                    && mob.getAttribute(AttributeRegistry.MANA_REGEN.get()) != null;
+        }
+
+        @Override
+        public double currentMana(Mob mob) {
+            return IronsBridge.currentMana(mob);
+        }
+
+        @Override
+        public double maxMana(Mob mob) {
+            AttributeInstance inst = mob.getAttribute(AttributeRegistry.MAX_MANA.get());
+            return inst == null ? 0.0D : inst.getValue();
+        }
+
+        @Override
+        public boolean isCasting(Mob mob) {
+            return io.redspace.ironsspellbooks.api.magic.MagicData.getPlayerMagicData(mob).isCasting();
+        }
+
+        @Override
+        public boolean holdsSpellFocus(Mob mob) {
+            return IronsBridge.holdsSpellFocus(mob);
+        }
+
+        @Override
+        public boolean holdsSchoolFocus(Mob mob, ResourceLocation schoolId) {
+            return IronsBridge.holdsSchoolFocus(mob, schoolId);
+        }
+
+        @Override
+        public boolean isSpellRegistered(ResourceLocation id) {
+            return id != null && IronsBridge.getSpell(id) != null;
+        }
+
+        @Override
+        public boolean isSpellAllowedAndCastable(ResourceLocation id) {
+            AbstractSpell spell = id == null ? null : IronsBridge.getSpell(id);
+            return spell != null && spell.isEnabled() && IronsBridge.isAllowedSpell(spell)
+                    && SpellCompat.castableByMob(spell);
+        }
+
+        @Override
+        public ResourceLocation canonicalSpellId(ResourceLocation id) {
+            return IronsBridge.canonicalId(id);
+        }
+
+        @Override
+        public List<ResourceLocation> compatibleSchoolsForSpell(Mob mob, ResourceLocation spellId) {
+            List<ResourceLocation> out = new ArrayList<>();
+            ResourceLocation canonical = IronsBridge.canonicalId(spellId);
+            for (ResourceLocation sid : MagicNpcsConfig.allowedSchoolIds()) {
+                SchoolType school = SchoolRegistry.getSchool(sid);
+                if (school != null && SchoolSpellPool.schoolContainsSpell(school, canonical)) {
+                    PlanResult preview = ResolvedPlanFactory.previewManualSchool(mob, sid);
+                    if (preview.hasActiveCasting()) {
+                        out.add(sid);
+                    }
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public List<String> previewSchoolSpells(Mob mob, ResourceLocation schoolId, int limit) {
+            PlanResult preview = ResolvedPlanFactory.previewManualSchool(mob, schoolId);
+            if (!preview.hasActiveCasting()) {
+                return List.of();
+            }
+            List<String> names = new ArrayList<>();
+            for (var sig : preview.plan().effectiveSpells()) {
+                if (names.size() >= limit) break;
+                AbstractSpell s = IronsBridge.getSpell(sig.canonicalSpellId());
+                names.add(s != null ? s.getDisplayName(null).getString() : sig.canonicalSpellId().getPath());
+            }
+            return names;
+        }
+
+        @Override
+        public boolean isSchoolUsable(Mob mob, ResourceLocation schoolId) {
+            return ResolvedPlanFactory.previewManualSchool(mob, schoolId).hasActiveCasting();
+        }
+
+        @Override
+        public Set<ResourceLocation> effectiveInstalledSpells(Mob mob) {
+            Set<ResourceLocation> out = new LinkedHashSet<>();
+            NpcSpellAttackGoal goal = CasterReconciler.findSpellGoal(mob);
+            if (goal != null) {
+                for (var entry : goal.castableEntries()) {
+                    out.add(IronsBridge.canonicalId(entry.spell()));
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public boolean canSubstituteLessonSpellInCurrentSchool(Mob mob, ResourceLocation spellId) {
+            if (mob == null || spellId == null || !MagicNpcsConfig.SCHOOLS_ENABLED.get()) {
+                return false;
+            }
+            PlanResult current = ResolvedPlanFactory.preview(mob);
+            if (!current.hasActiveCasting() || current.plan() == null) {
+                return false;
+            }
+            var kind = current.plan().sourceKind();
+            if (kind != com.otectus.magicnpcs.core.assignment.AssignmentPlan.SourceKind.MANUAL_SCHOOL
+                    && kind != com.otectus.magicnpcs.core.assignment.AssignmentPlan.SourceKind.AUTO_SCHOOL) {
+                return false; // Authored/built-in/resident loadouts require the spell already present (§6 R07).
+            }
+            ResourceLocation schoolId = current.plan().schoolId();
+            SchoolType school = schoolId == null ? null : SchoolRegistry.getSchool(schoolId);
+            if (school == null) {
+                return false;
+            }
+            ResourceLocation canonical = IronsBridge.canonicalId(spellId);
+            SchoolSpellPool.BuiltSchool built = SchoolSpellPool.buildDetailed(school, mob, canonical);
+            if (built == null) {
+                return false;
+            }
+            for (var entry : built.loadout().spells()) {
+                if (canonical.equals(IronsBridge.canonicalId(entry.spell()))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean applyManualSchool(Mob mob, ResourceLocation schoolId,
+                                         MagicNpcSchoolChangedEvent.ChangeSource source) {
+            return applySchool(mob, schoolId, source).ok();
+        }
+
+        @Override
+        public void stopManualCasting(Mob mob, MagicNpcSchoolChangedEvent.ChangeSource source) {
+            clearSchool(mob, source);
+        }
+
+        @Override
+        public void returnToAuto(Mob mob, MagicNpcSchoolChangedEvent.ChangeSource source) {
+            resetSchoolToAuto(mob, source);
+        }
+
+        @Override
+        public void reconcileNow(Mob mob, ReconcileReason reason) {
+            CasterReconciler.reconcile(mob, reason);
+        }
+
+        @Override
+        public void snapshotEconomy(Mob mob) {
+            IronsBridge.snapshotEconomy(mob);
+        }
     }
 }

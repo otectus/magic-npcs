@@ -6,9 +6,12 @@ import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.SchoolData;
 import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
-import com.otectus.magicnpcs.core.caster.CasterFacing;
-import com.otectus.magicnpcs.core.caster.MagicNpcEvents;
+import com.otectus.magicnpcs.core.assignment.ActorPolicy;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.caster.ActionLease;
+import com.otectus.magicnpcs.core.caster.CastIntent;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.RecipientPolicy;
 import com.otectus.magicnpcs.core.caster.SpellEligibility;
 import com.otectus.magicnpcs.core.feedback.Telegraphs;
 import com.otectus.magicnpcs.core.loadout.CastCondition;
@@ -17,73 +20,70 @@ import com.otectus.magicnpcs.core.loadout.LoadoutEntry;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.NativeAttackPolicy;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
+import com.otectus.magicnpcs.core.persistence.FieldRecords;
+import com.otectus.magicnpcs.core.runtime.ServerContext;
+import com.otectus.magicnpcs.core.training.LessonAction;
+import com.otectus.magicnpcs.core.training.LessonDefinition;
+import com.otectus.magicnpcs.core.training.RecipientEligibility;
+import com.otectus.magicnpcs.core.training.TrainingCatalog;
 import com.otectus.magicnpcs.core.util.AttackGoals;
 import com.otectus.magicnpcs.core.util.LineOfFire;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.TagKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Universal NPC casting goal: drives spell selection from a datapack {@link SpellcasterLoadout}. Per
- * ADR 0001 we own the mana economy and cooldowns — Iron's does not tick a foreign mob's
- * {@code PlayerCooldowns}. Mana lives on Iron's {@code MagicData}.
+ * Universal NPC casting goal driving spell selection from a datapack or resident
+ * {@link SpellcasterLoadout}, unified through {@link CastCoordinator}, {@link RecipientPolicy},
+ * {@link RecipientEligibility}, and active field lessons (R04, R05, R07, A06, A07, A08, A12).
  *
- * <p>ATTACK spells are aimed at the hostile target. SUPPORT spells self-cast when the mob's health
- * drops below the configured threshold — since 0.6.0 that includes <b>out of combat</b>, on a much
- * slower cadence, so a support NPC no longer has to be attacked before it will heal (ADR 0005).
- * ATTACK spells are never selectable without a target.
- *
- * <p><b>Scheduling.</b> The goal declares no {@link Flag} by default, so it runs <em>alongside</em> a
- * mob's own attack AI rather than fighting it for the LOOK lock — the fix for both "the witch never
- * casts" and "the skeleton casts instead of shooting" (ADR 0002). It does not need LOOK: it snaps its
- * own rotation through {@link CasterFacing} at cast time, because {@code LookControl} applies too late.
- *
- * <p><b>Combat state is not owned by this object.</b> Cooldowns and the decision deadline live in
- * {@link ManagedCasterState}, keyed by entity rather than by goal instance. Through 0.6.1 they were
- * fields here, so every {@code /reload} — which removes and recreates the goal — silently cleared every
- * cooldown and reset the cadence, on top of refilling mana (audit RCN-002).
- *
- * <p><b>Casting is a session, not a call.</b> {@link MobCastSession} runs Iron's real
- * initiate/pre-cast/tick/complete lifecycle, so LONG and CONTINUOUS spells behave as designed instead
- * of having {@code onCast} invoked once and their whole channel skipped (audit SPI-001).
+ * <p>Selection priority (§7 R05):
+ * <ol>
+ *   <li>Safety and host veto;</li>
+ *   <li>Self rescue at &le;25% HP;</li>
+ *   <li>Eligible aid to an ally at &le;25% HP;</li>
+ *   <li>Active equipped magical lesson trigger (reserving its spell against ordinary AI);</li>
+ *   <li>Ordinary eligible entries with existing weights, reactive bonuses, and resident triggers.</li>
+ * </ol>
  */
 public class NpcSpellAttackGoal extends Goal {
-    /**
-     * How often the mob's adapter is re-resolved. Before 0.6.0 it was resolved once in the constructor,
-     * so a mob tamed or put on a team after spawn kept the no-op default adapter for life and
-     * friendly-fire protection silently never engaged (backlog B9).
-     */
     private static final int ADAPTER_REFRESH_TICKS = 100;
+    private static final double EMERGENCY_HP_THRESHOLD = 0.25D;
+    private static final long SAFETY_BLOCK_BACKOFF_TICKS = 20L;
+    private static final ResourceLocation OAKSKIN_EFFECT_ID = new ResourceLocation("irons_spellbooks", "oakskin");
+    private static final ResourceLocation HEAL_SPELL_ID = new ResourceLocation("irons_spellbooks", "heal");
+    private static final ResourceLocation GREATER_HEAL_SPELL_ID = new ResourceLocation("irons_spellbooks", "greater_heal");
+    private static final ResourceLocation OAKSKIN_SPELL_ID = new ResourceLocation("irons_spellbooks", "oakskin");
 
     private final Mob mob;
     private final SpellcasterLoadout loadout;
     private final List<Resolved> spells = new ArrayList<>();
     private final boolean hasSupportSpell;
-    /** The catalog generation this goal's loadout came from; a newer one means it is stale. */
     private final int builtForGeneration;
 
     private NpcAdapter adapter;
     private int adapterResolvedAt = Integer.MIN_VALUE;
     private int windupRemaining;
+    private int clearShotSecondCheckAt = -1;
+    private boolean clearShotSecondCheckPassed;
     private boolean glowApplied;
-    private Resolved chosen;
-    private LivingEntity target;
+    private Selection chosen;
+    private ActionLease.Token windupLease;
     private MobCastSession session;
 
     public NpcSpellAttackGoal(Mob mob, SpellcasterLoadout loadout) {
@@ -91,8 +91,6 @@ public class NpcSpellAttackGoal extends Goal {
         this.loadout = loadout;
         this.builtForGeneration = LoadoutManager.generation();
         boolean support = false;
-        // Canonical id → the entry that claimed it, so a second spelling of the same spell can be
-        // recognised as a duplicate rather than becoming a second spell.
         Map<ResourceLocation, Resolved> byCanonicalId = new HashMap<>();
         for (LoadoutEntry entry : loadout.spells()) {
             AbstractSpell spell = IronsBridge.getSpell(entry.spell());
@@ -100,10 +98,6 @@ public class NpcSpellAttackGoal extends Goal {
                 IronsBridge.warnUnknownSpell(loadout.source(), loadout.entityType(), entry.spell());
                 continue;
             }
-            // Filter on the RESOLVED id, not the raw one. IronsBridge.getSpell auto-namespaces a bare
-            // id, but the cast path enforces the list against spell.getSpellResource() — so a bare-id
-            // entry for a blacklisted spell used to survive this filter, get selected, play a full
-            // wind-up, and then be refused at cast time, replaying that telegraph forever.
             if (!IronsBridge.isAllowedSpell(spell)) {
                 continue;
             }
@@ -113,36 +107,49 @@ public class NpcSpellAttackGoal extends Goal {
                         SpellCompat.unsupportedReason(spell));
                 continue;
             }
-            // One spell is one entry, whatever spelling reached it. A loadout listing both `devour`
-            // and `irons_spellbooks:devour` used to produce two entries: two independent cooldowns,
-            // two lots of selection weight and, if their overrides disagreed, two answers to "how
-            // long does this rest" depending on which one was picked (roadmap MN-005). The first
-            // entry in author order wins and the later one is dropped, named, with the reason.
             ResourceLocation canonical = spell.getSpellResource();
-            Resolved existing = canonical == null ? null : byCanonicalId.get(canonical);
+            ResourceLocation canonId = canonical == null ? entry.spell() : canonical;
+            Resolved existing = byCanonicalId.get(canonId);
             if (existing != null) {
-                warnDuplicateAlias(loadout, existing, entry, canonical);
+                warnDuplicateAlias(loadout, existing, entry, canonId);
+                continue;
+            }
+            CastIntent resolvedIntent = resolveIntent(entry, canonId);
+            if (resolvedIntent == null) {
+                MagicNpcs.LOGGER.warn("Loadout {} ({}): support spell {} has no safe recipient binding — skipping it.",
+                        loadout.source(), loadout.entityType(), canonId);
                 continue;
             }
             support |= entry.role() == LoadoutEntry.Role.SUPPORT;
-            Resolved resolved = new Resolved(entry, spell, canonical == null ? entry.spell() : canonical);
+            Resolved resolved = new Resolved(entry, spell, canonId, resolvedIntent);
             spells.add(resolved);
-            byCanonicalId.put(resolved.canonicalId(), resolved);
+            byCanonicalId.put(canonId, resolved);
         }
         this.hasSupportSpell = support;
-        // No control flags by default (ADR 0002): claiming LOOK makes an equal-or-better-priority
-        // native ranged goal starve this one, and makes this one preempt a lower-priority bow goal.
         setFlags(MagicNpcsConfig.castingGoalUsesLookFlag() ? EnumSet.of(Flag.LOOK) : EnumSet.noneOf(Flag.class));
     }
 
-    /**
-     * Report a second entry that resolves to a spell the loadout already lists.
-     *
-     * <p>Both spellings are named, because "duplicate spell" without them sends an author looking for
-     * two identical lines that are not there. A disagreeing override is called out separately: the
-     * kept entry's value is the one that applies, and silently using it would look like the dropped
-     * entry's cooldown had simply been ignored.
-     */
+    private static CastIntent resolveIntent(LoadoutEntry entry, ResourceLocation canonicalId) {
+        if (entry.role() == LoadoutEntry.Role.ATTACK) {
+            return CastIntent.ATTACK;
+        }
+        RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(canonicalId);
+        if (entry.recipient() != null) {
+            return switch (entry.recipient()) {
+                case ATTACK -> null;
+                case SELF -> rule.classification() == RecipientPolicy.Classification.ALLY_ENTITY
+                        || rule.classification() == RecipientPolicy.Classification.ALLY_AREA_FIELD
+                        ? null : CastIntent.SELF;
+                case ALLY -> rule.classification() == RecipientPolicy.Classification.ALLY_ENTITY
+                        || rule.classification() == RecipientPolicy.Classification.ALLY_AREA_FIELD
+                        || rule.classification() == RecipientPolicy.Classification.SELF_OR_EXPLICIT_ALLY
+                        ? CastIntent.ALLY : null;
+                case SELF_AREA -> CastIntent.SELF_AREA;
+            };
+        }
+        return rule.defaultSupportIntent();
+    }
+
     private static void warnDuplicateAlias(SpellcasterLoadout loadout, Resolved kept,
                                            LoadoutEntry dropped, ResourceLocation canonical) {
         MagicNpcs.LOGGER.warn("Loadout {} ({}): '{}' and '{}' are both {} — keeping the first and "
@@ -161,23 +168,38 @@ public class NpcSpellAttackGoal extends Goal {
         return ManagedCasterState.of(mob);
     }
 
+    /**
+     * Resolve the live hostile combat target without ever writing host targets (A12 / R10):
+     * MCA guards read {@code MemoryModuleType.ATTACK_TARGET} (and verified vanilla fallback) via
+     * {@link HostPolicyHooks.McaHook#resolveGuardCombatTarget}; non-MCA mobs read {@code mob.getTarget()}.
+     */
+    private LivingEntity resolveHostileTarget() {
+        if (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+            return HostPolicyHooks.mca()
+                    .filter(HostPolicyHooks.McaHook::isOperational)
+                    .map(h -> h.resolveGuardCombatTarget(mob))
+                    .filter(LivingEntity::isAlive)
+                    .orElse(null);
+        }
+        LivingEntity t = mob.getTarget();
+        return (t != null && t.isAlive()) ? t : null;
+    }
+
     @Override
     public boolean canUse() {
-        state().heartbeat(mob.tickCount); // before every early return, or an inert caster reads as never evaluated
+        ManagedCasterState state = state();
+        state.heartbeat(mob.tickCount);
+        state.updateStationary(mob.getDeltaMovement().horizontalDistanceSqr());
         if (spells.isEmpty()) {
             return false;
         }
-        ManagedCasterState state = state();
-        LivingEntity t = mob.getTarget();
-        if (t != null && !t.isAlive()) {
-            t = null;
+        ServerContext ctx = ServerContext.current();
+        if (ctx != null && ctx.leases().isBusy(mob.getUUID(), ctx.overworldGameTime())) {
+            return false;
         }
-        boolean outOfCombat = t == null;
-        // Entering combat must not be served at the idle cadence. The idle branch below schedules the
-        // next decision *before* choosing, and scheduleNextDecision only ever moves the deadline later
-        // — so a caster that idled on the tick before it acquired a target was locked out for the whole
-        // idle window (default 5 s, up to 2 minutes at the config maximum), which reads as "my mob just
-        // stands there when a fight starts". Pull the deadline back to the combat cadence instead.
+
+        LivingEntity hostile = resolveHostileTarget();
+        boolean outOfCombat = hostile == null;
         if (state.idleScheduled() && !outOfCombat) {
             state.pullDecisionForward(mob.tickCount + combatInterval());
         }
@@ -185,9 +207,6 @@ public class NpcSpellAttackGoal extends Goal {
             return false;
         }
         if (outOfCombat) {
-            // Out of combat only SUPPORT is eligible, and only when the feature is on. Space the next
-            // idle evaluation up front so a caster with nothing to do costs one check per cadence
-            // rather than one per goal tick.
             if (!SpellEligibility.outOfCombatPathOpen(
                     hasSupportSpell, MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.get())) {
                 return false;
@@ -195,25 +214,20 @@ public class NpcSpellAttackGoal extends Goal {
             scheduleNextDecision(idleInterval());
         } else if (loadout.nativeAttack() == NativeAttackPolicy.YIELD
                 && AttackGoals.anyNativeAttackRunning(mob)) {
-            scheduleNextDecision(combatInterval()); // this loadout defers to the mob's own attack AI
+            scheduleNextDecision(combatInterval());
             return false;
         }
-        Resolved pick = choose(t);
+
+        Selection pick = choose(hostile);
         if (pick == null) {
-            // A spent decision that produced nothing still counts as a decision. Without this the
-            // whole selection scan — including LineOfFire.scan and any enemies_within count — re-ran
-            // on the raw goal cadence (every other tick) for every caster whose spells were all on
-            // cooldown, out of range, or blocked.
             scheduleNextDecision(outOfCombat ? idleInterval() : combatInterval());
             return false;
         }
-        // Per-spell cast chance: hesitate (skip this decision) with the chosen spell's probability,
-        // then space the next attempt by the decision interval so it reads as a deliberate pause.
-        if (mob.getRandom().nextDouble() >= resolveCastChance(pick.entry())) {
+        // Single chance roll per decision; a failed priority roll consumes the decision without falling through (§6 R07).
+        if (mob.getRandom().nextDouble() >= resolveCastChance(pick.resolved().entry())) {
             scheduleNextDecision(outOfCombat ? idleInterval() : combatInterval());
             return false;
         }
-        this.target = t;
         this.chosen = pick;
         return true;
     }
@@ -224,40 +238,20 @@ public class NpcSpellAttackGoal extends Goal {
             return false;
         }
         if (session != null && session.isRunning()) {
-            return true; // the channel decides when it is finished; tick() cancels it if it must
+            return true;
         }
         return windupRemaining > 0 && windupTargetValid() == null;
     }
 
-    /**
-     * Gate casting on the mob being in a valid, casting-capable state. Vanilla invalid states
-     * (dead/dying, removed/despawning, sleeping, AI disabled) are always blocked; Peaceful difficulty
-     * is blocked when configured; a mod-specific busy/command state is deferred to the adapter; and an
-     * optional held-focus requirement is enforced last.
-     */
     private boolean canCastInCurrentState(boolean supportOnly) {
         return stateBlocker(supportOnly) == null;
     }
 
-    /**
-     * @return a short reason the mob cannot cast right now, or {@code null} if every state gate passes.
-     *         Shared by {@link #canUse()} and {@code /magicnpcs why}, so the diagnostic can never
-     *         disagree with the behaviour it is explaining.
-     */
     String stateBlocker() {
         return stateBlocker(false);
     }
 
-    /**
-     * @param supportOnly true when the only candidates are self-cast SUPPORT spells (the mob has no
-     *                    target). A mod-specific "do not fight" command state blocks attacking, not
-     *                    healing — a recruit ordered to retreat and recover could not heal itself,
-     *                    contradicting the out-of-combat support behaviour it was told to have.
-     */
     String stateBlocker(boolean supportOnly) {
-        // The master switch, checked live. 0.6.1 only consulted it when injecting a goal and in the
-        // mana tick, so flipping general.enableSpellcasting to false left every already-installed goal
-        // happily casting until the next chunk reload (audit CFG-001).
         if (!MagicNpcsConfig.ENABLE_SPELLCASTING.get()) {
             return "general.enableSpellcasting is false (master switch)";
         }
@@ -273,6 +267,10 @@ public class NpcSpellAttackGoal extends Goal {
         if (MagicNpcsConfig.PEACEFUL_DISABLES_CASTING.get() && mob.level().getDifficulty() == Difficulty.PEACEFUL) {
             return "difficulty is Peaceful and balance.peacefulDisablesCasting is on";
         }
+        ActorPolicy.EligibilityVerdict elig = ActorPolicy.checkEligibility(mob, true);
+        if (!elig.allowed()) {
+            return elig.detail();
+        }
         boolean adapterAllows = supportOnly ? adapter().canSupportCastNow(mob) : adapter().canCastNow(mob);
         if (!adapterAllows) {
             return "the " + AttackGoals.simpleName(adapter().getClass())
@@ -281,8 +279,6 @@ public class NpcSpellAttackGoal extends Goal {
         if (!MagicNpcsConfig.REQUIRE_SPELL_FOCUS.get() || IronsBridge.holdsSpellFocus(mob)) {
             return null;
         }
-        // School-aware focus: a school-assigned caster may instead hold a focus for its own
-        // Iron's school (the per-school irons_spellbooks:<school>_focus tag).
         if (MagicNpcsConfig.SCHOOLS_SCHOOL_AWARE_FOCUS.get()) {
             ResourceLocation school = SchoolData.getSchool(mob);
             if (school != null && IronsBridge.holdsSchoolFocus(mob, school)) {
@@ -292,11 +288,6 @@ public class NpcSpellAttackGoal extends Goal {
         return "equipment.requireSpellFocus is on and the mob holds no item in #magicnpcs:spell_focuses";
     }
 
-    /**
-     * @return true if this goal was built from an older catalog than the one currently published, so
-     *         a diagnostic can say "this mob predates the last /reload" rather than describing stale
-     *         data as current (audit VAL-002).
-     */
     public boolean isStale() {
         return builtForGeneration != LoadoutManager.generation();
     }
@@ -307,37 +298,63 @@ public class NpcSpellAttackGoal extends Goal {
 
     @Override
     public void start() {
-        int windup = resolveWindup(chosen);
-        if (windup <= 0) {
-            beginCast(); // wind-up disabled — hand straight to Iron's
+        if (chosen == null) {
             return;
         }
-        if (chosen.entry().role() == LoadoutEntry.Role.ATTACK && target != null) {
-            mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+        // Phase 2: Reserve per-actor lease (and recipient claim for ALLY) for the wind-up!
+        ServerContext ctx = ServerContext.current();
+        if (ctx != null) {
+            ActionLease.EffectFamily family = RecipientPolicy.effectFamilyFor(
+                    chosen.resolved().canonicalId(), chosen.intent());
+            UUID recipientUuid = (chosen.intent() == CastIntent.ALLY && chosen.recipient() != null)
+                    ? chosen.recipient().getUUID() : null;
+            long ttl = Math.max(40L, chosen.windup() + resolveCastTime(chosen.resolved()) + 40L);
+            windupLease = ctx.leases().tryAcquire(mob.getUUID(), ActionLease.OwnerKind.AI_CAST,
+                    ctx.overworldGameTime(), ttl, recipientUuid, family);
+            if (windupLease == null) {
+                endAttempt();
+                return;
+            }
         }
-        // +1 because GoalSelector.tick() ends with tickRunningGoals(true): a goal started during this
-        // tick is also ticked during it, so the first decrement lands on the start tick. Without the
-        // adjustment a configured wind-up of N produced N-1 ticks of delay and `windup: 1` was
-        // indistinguishable from `windup: 0`.
+
+        int windup = chosen.windup();
+        if (windup <= 0) {
+            beginCast();
+            return;
+        }
+        if ((chosen.intent() == CastIntent.ATTACK || chosen.intent() == CastIntent.ALLY)
+                && chosen.recipient() != null) {
+            mob.getLookControl().setLookAt(chosen.recipient(), 30.0F, 30.0F);
+        }
         windupRemaining = windup + 1;
-        // Telegraph the wind-up so the cast can be seen coming (server-spawned vanilla particles/sound).
-        // Never for an out-of-combat self-heal: an idle NPC topping itself up should not play a combat
-        // tell (ADR 0005).
-        if (target != null) {
+        if (chosen.lesson() != null && chosen.lesson().action() == LessonAction.CLEAR_SHOT) {
+            // §6 R07: Clear shot requires two clear checks at least 4 ticks apart!
+            clearShotSecondCheckAt = mob.tickCount + 4;
+            clearShotSecondCheckPassed = false;
+        } else {
+            clearShotSecondCheckAt = -1;
+            clearShotSecondCheckPassed = true;
+        }
+        // Play telegraph for combat casts and ally support with explicit tell (not out-of-combat self heals, ADR 0005).
+        if (chosen.hostileContext() != null || chosen.intent() == CastIntent.ATTACK
+                || (chosen.intent() == CastIntent.ALLY && windup > 0)) {
             glowApplied = Telegraphs.play(mob,
-                    IronsBridge.telegraphFor(chosen.spell(), effectiveLevel(chosen), chosen.entry().safetyRadius()),
-                    chosen.entry().safetyRadius());
+                    IronsBridge.telegraphFor(chosen.resolved().spell(),
+                            effectiveLevel(chosen.resolved()), chosen.safetyRadius()),
+                    chosen.safetyRadius());
         }
     }
 
     @Override
     public boolean requiresUpdateEveryTick() {
-        return true; // the wind-up counts down, the channel ticks, and both re-aim every tick
+        return true;
     }
 
     @Override
     public void tick() {
-        state().heartbeat(mob.tickCount);
+        ManagedCasterState state = state();
+        state.heartbeat(mob.tickCount);
+        state.updateStationary(mob.getDeltaMovement().horizontalDistanceSqr());
         if (chosen == null) {
             return;
         }
@@ -345,17 +362,32 @@ public class NpcSpellAttackGoal extends Goal {
             tickSession();
             return;
         }
-        if (chosen.entry().role() == LoadoutEntry.Role.ATTACK && target != null) {
-            mob.getLookControl().setLookAt(target, 30.0F, 30.0F); // continuous aim during the wind-up
+        ServerContext ctx = ServerContext.current();
+        if (ctx != null && windupLease != null) {
+            ctx.leases().renew(windupLease, ctx.overworldGameTime(), 40L);
+        }
+        if ((chosen.intent() == CastIntent.ATTACK || chosen.intent() == CastIntent.ALLY)
+                && chosen.recipient() != null) {
+            mob.getLookControl().setLookAt(chosen.recipient(), 30.0F, 30.0F);
+        }
+        // Second line-of-fire verification for clear_shot (>= 4 ticks after start, §6 R07).
+        if (clearShotSecondCheckAt >= 0 && !clearShotSecondCheckPassed && mob.tickCount >= clearShotSecondCheckAt) {
+            LineOfFire.Scan scan = LineOfFire.scan(mob, chosen.recipient(), chosen.safetyRadius(), adapter());
+            if (!scan.clearAt(chosen.safetyRadius(), SpellCompat.geometryOf(chosen.resolved().spell()))) {
+                recordSafetyBackoff();
+                endAttempt();
+                return;
+            }
+            clearShotSecondCheckPassed = true;
         }
         if (--windupRemaining <= 0) {
             beginCast();
         }
     }
 
-    /** Drive one tick of a live Iron's cast session, cancelling it if the cast is no longer valid. */
     private void tickSession() {
-        String blocker = stateBlocker(target == null);
+        boolean supportIntent = chosen.intent().isSupport();
+        String blocker = stateBlocker(supportIntent);
         if (blocker != null) {
             session.cancel(MobCastSession.CancelReason.CASTER_UNAVAILABLE);
             endAttempt();
@@ -372,109 +404,91 @@ public class NpcSpellAttackGoal extends Goal {
             endAttempt();
             return;
         }
-        session.retarget(target);
+        // Session enforces immutable recipient UUID internally; only pass live reference if unchanged.
+        if (chosen.intent() == CastIntent.ATTACK || chosen.intent() == CastIntent.ALLY) {
+            session.retarget(chosen.recipient());
+        }
         if (!session.tick()) {
-            endAttempt(); // completed
+            endAttempt();
         }
     }
 
     @Override
     public void stop() {
         if (session != null && session.isRunning()) {
-            // An interrupted channel must still run Iron's completion hook, or anything its pre-cast
-            // created (target-area entities, synced state) is stranded.
             session.cancel(MobCastSession.CancelReason.GOAL_STOPPED);
         } else if (MagicNpcsConfig.debugLogging() && chosen != null && windupRemaining > 0) {
             MagicNpcs.LOGGER.info("[windup] {} interrupted casting {} with {} ticks left",
-                    EntityType.getKey(mob.getType()), chosen.entry().spell(), windupRemaining);
+                    EntityType.getKey(mob.getType()), chosen.resolved().entry().spell(), windupRemaining);
         }
         endAttempt();
     }
 
-    /**
-     * Hand the cast to Iron's. Mana and cooldown are charged inside the session at the moment Iron's
-     * accepts the cast, so a refusal here costs nothing.
-     */
     private void beginCast() {
-        boolean wasOutOfCombat = target == null;
-        // The shared floor, first and in one call. Everything this checks — framework eligibility,
-        // allow-list, mob-castability, target identity/world/liveness/relationship, canonical
-        // cooldown, mana — is checked identically for a scripted or dialog-triggered cast, so the two
-        // routes cannot disagree about what is permitted (roadmap MN-003). It writes nothing, so an
-        // abort here still costs the caster exactly nothing.
-        CastRequest request = CastRequest.of(mob, target, chosen.spell(), chosen.entry().spell(),
-                effectiveLevel(chosen), MagicNpcCastEvent.CastSource.AI);
-        CastRequestValidator.Verdict verdict = CastRequestValidator.validate(request);
-        if (!verdict.ok()) {
-            if (MagicNpcsConfig.debugLogging()) {
-                MagicNpcs.LOGGER.info("[cast] {} abandoned {} at commit: {}",
-                        EntityType.getKey(mob.getType()), chosen.entry().spell(), verdict.describe());
-            }
-            scheduleNextDecision(wasOutOfCombat ? idleInterval() : combatInterval());
-            endAttempt();
-            return;
-        }
-        // Last look before anything is spent, and the AI's own extra condition: the wind-up is real
-        // time, so a dialog can have opened or an owner been assigned since the decision was taken.
-        // canSupportCastNow is AI policy rather than a shared rule, which is why it stays here.
-        NpcAdapter live = NpcAdapters.resolve(mob);
-        if (wasOutOfCombat && !live.canSupportCastNow(mob)) {
-            if (MagicNpcsConfig.debugLogging()) {
-                MagicNpcs.LOGGER.info("[cast] {} abandoned {} at commit: {}",
-                        EntityType.getKey(mob.getType()), chosen.entry().spell(),
-                        MobCastSession.CancelReason.ADAPTER_REFUSED.description());
-            }
-            // No mana, no cooldown — the cast never started. Space the next decision so an NPC held
-            // in dialog does not re-telegraph on every tick.
-            scheduleNextDecision(wasOutOfCombat ? idleInterval() : combatInterval());
-            endAttempt();
-            return;
-        }
-        // Announce the cast while it is still free to abort. A Forge listener or an NPC script may
-        // veto here; the abort path below is the existing no-mana, no-cooldown one, so a vetoed cast
-        // costs the caster exactly nothing. The canonical id is published, not the author's spelling,
-        // so a listener sees one identity for one spell however the loadout spelled it.
-        if (!MagicNpcEvents.postCastPre(mob, request.canonicalId(), request.level(), target,
-                MagicNpcCastEvent.CastSource.AI)) {
-            scheduleNextDecision(wasOutOfCombat ? idleInterval() : combatInterval());
-            endAttempt();
-            return;
-        }
-        if (chosen.entry().role() == LoadoutEntry.Role.ATTACK && target != null) {
-            // LookControl only applies its rotation later in the tick (after the goal runs), so a
-            // setLookAt here is stale at cast time — Iron's projectile spells read getLookAngle()
-            // during onCast, and its target-seeking pre-cast helpers raycast along it. Snap the mob's
-            // rotation at the target NOW so the spell fires on-aim.
-            CasterFacing.snap(mob, target);
-            if (MagicNpcsConfig.debugLogging()) {
-                MagicNpcs.LOGGER.info("[aim] {} snapped to yaw={} pitch={} before casting {}",
-                        EntityType.getKey(mob.getType()), String.format("%.1f", mob.getYRot()),
-                        String.format("%.1f", mob.getXRot()), chosen.entry().spell());
+        boolean wasOutOfCombat = chosen.hostileContext() == null && chosen.intent().isSupport();
+        // For Clear shot with windup < 4, ensure the second check didn't somehow get skipped.
+        if (chosen.lesson() != null && chosen.lesson().action() == LessonAction.CLEAR_SHOT
+                && !clearShotSecondCheckPassed) {
+            LineOfFire.Scan scan = LineOfFire.scan(mob, chosen.recipient(), chosen.safetyRadius(), adapter());
+            if (!scan.clearAt(chosen.safetyRadius(), SpellCompat.geometryOf(chosen.resolved().spell()))) {
+                recordSafetyBackoff();
+                endAttempt();
+                return;
             }
         }
-        MobCastSession.Start start = MobCastSession.begin(mob, target, chosen.spell(),
-                request.level(), resolveCastTime(chosen), MagicNpcCastEvent.CastSource.AI);
-        if (!start.started()) {
-            MagicNpcEvents.postFailed(mob, request.canonicalId(), request.level(), target,
-                    MagicNpcCastEvent.CastSource.AI, start.refusal() == null
-                            ? String.valueOf(start.detail()) : start.refusal().description());
-            // Space the next decision regardless, so a spell that keeps refusing doesn't spam.
-            scheduleNextDecision(wasOutOfCombat ? idleInterval() : combatInterval());
+
+        long expectedRevision = state().catalogGeneration();
+        String lessonKey = chosen.lesson() != null ? chosen.lesson().action().actionId() : null;
+        CastRequest request = CastRequest.ofIntent(
+                mob,
+                chosen.intent(),
+                chosen.recipient(),
+                chosen.hostileContext(),
+                chosen.resolved().spell(),
+                chosen.resolved().entry().spell(),
+                effectiveLevel(chosen.resolved()),
+                MagicNpcCastEvent.CastSource.AI,
+                chosen.resolved().entry(),
+                chosen.safetyRadius(),
+                expectedRevision,
+                lessonKey);
+
+        CastCoordinator.Outcome outcome = CastCoordinator.accept(
+                request,
+                windupLease,
+                resolveCastTime(chosen.resolved()),
+                resolveCooldown(chosen.resolved()),
+                chosen.lessonCooldown());
+
+        if (!outcome.accepted()) {
+            if (MagicNpcsConfig.debugLogging()) {
+                MagicNpcs.LOGGER.info("[cast] {} abandoned {} at commit: {} ({})",
+                        EntityType.getKey(mob.getType()), chosen.resolved().entry().spell(),
+                        outcome.problem(), outcome.detail());
+            }
+            if (outcome.problem() == CastRequestValidator.Problem.LANE_BLOCKED
+                    || outcome.problem() == CastRequestValidator.Problem.TARGET_PROTECTED
+                    || outcome.problem() == CastRequestValidator.Problem.TARGET_NOT_VISIBLE) {
+                recordSafetyBackoff();
+            } else {
+                scheduleNextDecision(wasOutOfCombat ? idleInterval() : combatInterval());
+            }
             endAttempt();
             return;
         }
-        session = start.session();
-        MagicNpcEvents.postStarted(mob, request.canonicalId(), request.level(), target,
-                MagicNpcCastEvent.CastSource.AI);
+
+        // Session now owns the lease; clear our local reference so endAttempt() won't double-release it.
+        windupLease = null;
+        session = outcome.session();
         mob.swing(InteractionHand.MAIN_HAND);
-        // Cooldown starts with the cast, not with its completion: a channel that is interrupted must
-        // not be immediately retryable, or an ATTACK caster whose target keeps ducking behind cover
-        // replays its telegraph on every decision (backlog B13).
-        state().startCooldown(mob, chosen.canonicalId(), resolveCooldown(chosen));
         scheduleNextDecision(wasOutOfCombat ? idleInterval() : combatInterval());
-        // An INSTANT spell resolves on its first session tick; drive it now so windup=0 still fires
-        // in the tick the goal started, as it did before 0.6.2.
         tickSession();
+    }
+
+    private void recordSafetyBackoff() {
+        long now = ManagedCasterState.gameTime(mob);
+        state().recordSafetyBlock(now);
+        scheduleNextDecision((int) Math.max(SAFETY_BLOCK_BACKOFF_TICKS, combatInterval()));
     }
 
     private void endAttempt() {
@@ -482,136 +496,535 @@ public class NpcSpellAttackGoal extends Goal {
             Telegraphs.clearGlow(mob);
             glowApplied = false;
         }
+        if (windupLease != null) {
+            ServerContext ctx = ServerContext.current();
+            if (ctx != null) {
+                ctx.leases().release(windupLease);
+            }
+            windupLease = null;
+        }
         if (chosen != null) {
-            scheduleNextDecision(target == null ? idleInterval() : combatInterval());
+            boolean wasIdle = chosen.hostileContext() == null && chosen.intent().isSupport();
+            scheduleNextDecision(wasIdle ? idleInterval() : combatInterval());
         }
         this.session = null;
         this.chosen = null;
-        this.target = null;
         this.windupRemaining = 0;
+        this.clearShotSecondCheckAt = -1;
+        this.clearShotSecondCheckPassed = false;
     }
 
-    /**
-     * Re-validate an in-flight wind-up or channel.
-     *
-     * @return the reason it is no longer valid, or {@code null} while it still is
-     */
     private MobCastSession.CancelReason windupTargetValid() {
-        if (!mob.isAlive() || mob.isNoAi()) {
+        if (!mob.isAlive() || mob.isNoAi() || mob.isSleeping()) {
             return MobCastSession.CancelReason.CASTER_UNAVAILABLE;
         }
-        if (chosen.entry().role() != LoadoutEntry.Role.ATTACK) {
-            return null; // SUPPORT self-cast: no aim/LOS/range gating
+        if (!ActorPolicy.checkEligibility(mob, true).allowed()) {
+            return MobCastSession.CancelReason.ADAPTER_REFUSED;
         }
-        if (target == null || !target.isAlive() || target.isRemoved()) {
+        CastIntent intent = chosen.intent();
+        if (intent == CastIntent.SELF || intent == CastIntent.SELF_AREA) {
+            if (!adapter().canSupportCastNow(mob)) {
+                return MobCastSession.CancelReason.ADAPTER_REFUSED;
+            }
+            return null;
+        }
+        LivingEntity rec = chosen.recipient();
+        if (rec == null || !rec.isAlive() || rec.isRemoved() || rec.level() != mob.level()) {
             return MobCastSession.CancelReason.TARGET_LOST;
         }
-        if (!adapter().canCastAt(mob, target)) {
+        if (intent == CastIntent.ALLY) {
+            if (!adapter().canSupportCastNow(mob)) {
+                return MobCastSession.CancelReason.ADAPTER_REFUSED;
+            }
+            double maxR = chosen.maxRange();
+            if (mob.distanceToSqr(rec) > maxR * maxR) {
+                return MobCastSession.CancelReason.TARGET_OUT_OF_RANGE;
+            }
+            if (!mob.getSensing().hasLineOfSight(rec)) {
+                return MobCastSession.CancelReason.TARGET_NOT_VISIBLE;
+            }
+            return null;
+        }
+        // ATTACK
+        if (!adapter().canCastNow(mob)) {
+            return MobCastSession.CancelReason.ADAPTER_REFUSED;
+        }
+        if (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+            LivingEntity liveHostTarget = resolveHostileTarget();
+            if (liveHostTarget != rec) {
+                return MobCastSession.CancelReason.TARGET_LOST;
+            }
+        }
+        if (!adapter().canCastAt(mob, rec)) {
             return MobCastSession.CancelReason.TARGET_LOST;
         }
-        LoadoutEntry e = chosen.entry();
-        if (mob.distanceToSqr(target) > e.maxRange() * e.maxRange()) {
-            return MobCastSession.CancelReason.TARGET_OUT_OF_RANGE; // minRange intentionally not re-checked
+        if (HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(mob) || h.isCalmlySurrendered(mob)
+                || h.isSurrendered(rec) || h.isCalmlySurrendered(rec)).orElse(false)) {
+            return MobCastSession.CancelReason.SAFETY_REVOKED;
         }
-        if (MagicNpcsConfig.REQUIRE_LINE_OF_SIGHT.get() && !mob.getSensing().hasLineOfSight(target)) {
+        double maxR = chosen.maxRange();
+        if (mob.distanceToSqr(rec) > maxR * maxR) {
+            return MobCastSession.CancelReason.TARGET_OUT_OF_RANGE;
+        }
+        if (MagicNpcsConfig.REQUIRE_LINE_OF_SIGHT.get() && !mob.getSensing().hasLineOfSight(rec)) {
             return MobCastSession.CancelReason.TARGET_NOT_VISIBLE;
         }
         return null;
     }
 
     /**
-     * Weighted-random pick among castable spells. With a target: ATTACK entries in range,
-     * line-of-sight-clear and friendly-fire-clear, plus SUPPORT entries when hurt. With no target
-     * (out of combat): SUPPORT entries only.
-     *
-     * <p>A spell may carry an optional reactive {@link CastCondition} (self/target HP, nearby-enemy
-     * count, recently-hurt) that further gates its eligibility; for SUPPORT a condition replaces the
-     * default "when hurt" gate — except out of combat, where a condition with no self-health term must
-     * still pass the hurt gate so an idle caster cannot loop forever (ADR 0005). A spell whose condition
-     * is currently satisfied may get a configurable selection-weight bonus so the right tool is favoured.
-     *
-     * <p>The friendly-fire corridor is scanned <b>once</b> per decision at the widest safety radius among
-     * the surviving candidates, then each spell is tested against that snapshot (backlog B12).
+     * Implement exact §7 R05 selection priority:
+     * 1. Self rescue (&le;25%) -> 2. Ally rescue (&le;25%) -> 3. Active magical lesson -> 4. Ordinary entries.
      */
-    private Resolved choose(LivingEntity t) {
-        boolean outOfCombat = t == null;
-        double distSqr = outOfCombat ? 0.0 : mob.distanceToSqr(t);
-        boolean hurt = mob.getHealth() < mob.getMaxHealth() * MagicNpcsConfig.SUPPORT_HEALTH_THRESHOLD.get();
-        NpcAdapter npcAdapter = adapter();
-        boolean canAttackTarget = !outOfCombat && npcAdapter.canCastAt(mob, t);
-        boolean hasLineOfSight = !outOfCombat && mob.getSensing().hasLineOfSight(t);
-        boolean reactive = MagicNpcsConfig.REACTIVE_CASTING_ENABLED.get();
-        boolean lineOfSightOk = !MagicNpcsConfig.REQUIRE_LINE_OF_SIGHT.get() || hasLineOfSight;
+    private Selection choose(LivingEntity hostile) {
         ManagedCasterState state = state();
+        NpcAdapter npcAdapter = adapter();
+        long now = ManagedCasterState.gameTime(mob);
+        boolean outOfCombat = hostile == null;
+        boolean passiveSelfOnly = npcAdapter.isPassiveSelfRescueOnly(mob);
+        boolean reactive = MagicNpcsConfig.REACTIVE_CASTING_ENABLED.get();
 
-        // Pass A: everything except the friendly-fire corridor, which is expensive and shared.
-        List<Resolved> candidates = new ArrayList<>();
-        List<Boolean> matched = new ArrayList<>();
-        double maxSafety = 0.0;
-        boolean anyAttack = false;
+        // Check active compatible magical lesson (if any).
+        ActiveLesson activeLesson = resolveActiveLesson();
+
+        // Save a little mana (SECOND_WIND): reserve cost of one Heal while healthy against discretionary AI attacks.
+        int reservedManaForSecondWind = computeSecondWindReserve(activeLesson);
+
+        // --- Priority 1: Self rescue at <= 25% HP ------------------------------------------------
+        double selfHpRatio = RecipientEligibility.healthRatio(mob);
+        if (selfHpRatio <= EMERGENCY_HP_THRESHOLD && mob.getHealth() < mob.getMaxHealth()) {
+            Selection selfRescue = pickSelfRescue(hostile, npcAdapter, reactive, state, now, activeLesson);
+            if (selfRescue != null) {
+                return selfRescue;
+            }
+        }
+
+        // --- Priority 2: Ally rescue at <= 25% HP ------------------------------------------------
+        if (!passiveSelfOnly) {
+            Selection allyRescue = pickAllyRescue(hostile, npcAdapter, reactive, state, now, activeLesson);
+            if (allyRescue != null) {
+                return allyRescue;
+            }
+        }
+
+        // --- Priority 3: Active magical lesson trigger -------------------------------------------
+        if (activeLesson != null) {
+            Selection lessonPick = evaluateLessonTrigger(activeLesson, hostile, npcAdapter, reactive,
+                    state, now, passiveSelfOnly);
+            if (lessonPick != null) {
+                return lessonPick;
+            }
+        }
+
+        // --- Priority 4: Ordinary eligible entries (excluding the lesson-reserved spell) ---------
+        return pickOrdinary(hostile, outOfCombat, npcAdapter, reactive, state, now,
+                passiveSelfOnly, activeLesson, reservedManaForSecondWind);
+    }
+
+    private ActiveLesson resolveActiveLesson() {
+        if (!(mob.level() instanceof ServerLevel sl)) {
+            return null;
+        }
+        FieldRecords records = FieldRecords.get(sl);
+        if (records == null) {
+            return null;
+        }
+        FieldRecords.ActorRecord ar = records.peekActor(mob.getUUID());
+        if (ar == null || ar.equippedLesson() == null) {
+            return null;
+        }
+        LessonDefinition def = TrainingCatalog.current().lesson(ar.equippedLesson());
+        if (def == null || !def.isMagical() || def.spell() == null) {
+            return null;
+        }
+        // Check matching installed entry & compatibility (stricter range intersection must be non-empty).
         for (Resolved r : spells) {
+            if (!r.canonicalId().equals(def.spell())) {
+                continue;
+            }
+            if (r.intent() != def.action().intent()) {
+                continue;
+            }
+            double minR = Math.max(r.entry().minRange(), def.minRange());
+            double maxR = def.action().supportsRange()
+                    ? Math.min(r.intent() == CastIntent.ALLY ? r.entry().effectiveAllyRadius() : r.entry().maxRange(),
+                            def.range())
+                    : r.entry().maxRange();
+            if (def.action().supportsRange() && minR > maxR) {
+                return null; // empty intersection -> lesson suspended
+            }
+            double safety = def.safetyRadius() != null
+                    ? Math.max(r.entry().safetyRadius(), def.safetyRadius()) : r.entry().safetyRadius();
+            int windup = def.windup() != null
+                    ? Math.max(resolveWindup(r), def.windup()) : resolveWindup(r);
+            return new ActiveLesson(def, r, minR, maxR, safety, windup);
+        }
+        return null;
+    }
+
+    private int computeSecondWindReserve(ActiveLesson active) {
+        if (active == null || active.def().action() != LessonAction.SECOND_WIND) {
+            return 0;
+        }
+        double threshold = active.def().effectiveThreshold();
+        if (RecipientEligibility.healthRatio(mob) <= threshold) {
+            return 0; // no longer healthy -> allow spending mana
+        }
+        return active.resolved().spell().getManaCost(effectiveLevel(active.resolved()));
+    }
+
+    private Selection pickSelfRescue(LivingEntity hostile, NpcAdapter npcAdapter, boolean reactive,
+                                     ManagedCasterState state, long now, ActiveLesson activeLesson) {
+        // Prefer actual heal spells first, then other self-support entries in stable entry order.
+        Selection fallback = null;
+        for (Resolved r : spells) {
+            if (r.intent() != CastIntent.SELF && r.intent() != CastIntent.SELF_AREA) {
+                continue;
+            }
+            if (!isEntryReadyAndAffordable(r, state, now, 0)) {
+                continue;
+            }
+            if (r.canonicalId().equals(OAKSKIN_SPELL_ID) && hasOakskinEffect(mob)) {
+                continue;
+            }
+            if (!passesAuthoredCondition(r.entry(), hostile, npcAdapter, reactive)) {
+                continue;
+            }
+            if (r.intent() == CastIntent.SELF_AREA) {
+                RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(r.canonicalId());
+                double areaR = rule.conservativeAreaRadius() > 0.0D ? rule.conservativeAreaRadius() : 4.0D;
+                if (!LineOfFire.isAreaClearForSupport(mob, mob, areaR, npcAdapter)) {
+                    continue;
+                }
+            }
+            LessonDefinition matchedLesson = (activeLesson != null && activeLesson.resolved() == r)
+                    ? activeLesson.def() : null;
+            Selection sel = new Selection(r, r.intent(), null, hostile, matchedLesson,
+                    resolveWindup(r), r.entry().safetyRadius(), r.entry().maxRange(),
+                    matchedLesson != null ? matchedLesson.cooldown() : 0L);
+            if (r.canonicalId().equals(HEAL_SPELL_ID) || r.canonicalId().equals(GREATER_HEAL_SPELL_ID)) {
+                return sel;
+            }
+            if (fallback == null) {
+                fallback = sel;
+            }
+        }
+        return fallback;
+    }
+
+    private Selection pickAllyRescue(LivingEntity hostile, NpcAdapter npcAdapter, boolean reactive,
+                                     ManagedCasterState state, long now, ActiveLesson activeLesson) {
+        Selection best = null;
+        double bestHp = Double.MAX_VALUE;
+        for (Resolved r : spells) {
+            if (r.intent() != CastIntent.ALLY) {
+                continue;
+            }
+            RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(r.canonicalId());
+            if (rule.classification() == RecipientPolicy.Classification.SELF_OR_EXPLICIT_ALLY) {
+                continue; // Haste is a buff, not an HP emergency rescue
+            }
+            if (!isEntryReadyAndAffordable(r, state, now, 0)) {
+                continue;
+            }
+            if (!passesAuthoredCondition(r.entry(), hostile, npcAdapter, reactive)) {
+                continue;
+            }
+            double minR = r.entry().minRange();
+            double maxR = r.entry().effectiveAllyRadius();
+            RecipientEligibility.ScanResult scan = RecipientEligibility.findBestRecipient(
+                    mob, RecipientEligibility.CareKind.ALLY_HEAL_SPELL, minR, maxR,
+                    EMERGENCY_HP_THRESHOLD, 0.0D, false, false, false, ActionLease.EffectFamily.HEAL);
+            if (scan.best() == null) {
+                continue;
+            }
+            if (rule.classification() == RecipientPolicy.Classification.ALLY_AREA_FIELD) {
+                double areaR = rule.conservativeAreaRadius() > 0.0D ? rule.conservativeAreaRadius() : 4.0D;
+                if (!LineOfFire.isAreaClearForSupport(mob, scan.best(), areaR, npcAdapter)) {
+                    continue;
+                }
+            }
+            double hp = RecipientEligibility.healthRatio(scan.best());
+            if (best == null || hp < bestHp) {
+                bestHp = hp;
+                LessonDefinition matchedLesson = (activeLesson != null && activeLesson.resolved() == r)
+                        ? activeLesson.def() : null;
+                best = new Selection(r, CastIntent.ALLY, scan.best(), hostile, matchedLesson,
+                        resolveWindup(r), r.entry().safetyRadius(), maxR,
+                        matchedLesson != null ? matchedLesson.cooldown() : 0L);
+            }
+        }
+        return best;
+    }
+
+    private Selection evaluateLessonTrigger(ActiveLesson active, LivingEntity hostile, NpcAdapter npcAdapter,
+                                            boolean reactive, ManagedCasterState state, long now,
+                                            boolean passiveSelfOnly) {
+        LessonDefinition def = active.def();
+        Resolved r = active.resolved();
+        if (!isEntryReadyAndAffordable(r, state, now, 0)) {
+            return null;
+        }
+        if (isActionCooldownActive(def.action().actionId(), now)) {
+            return null;
+        }
+        if (!passesAuthoredCondition(r.entry(), hostile, npcAdapter, reactive)) {
+            return null;
+        }
+
+        double selfHpRatio = RecipientEligibility.healthRatio(mob);
+        return switch (def.action()) {
+            case SECOND_WIND -> {
+                if (selfHpRatio <= def.effectiveThreshold() && mob.getHealth() < mob.getMaxHealth()) {
+                    yield new Selection(r, CastIntent.SELF, null, hostile, def,
+                            active.windup(), active.safety(), active.maxRange(), def.cooldown());
+                }
+                yield null;
+            }
+            case BARK_GUARD -> {
+                if (selfHpRatio <= def.effectiveThreshold()
+                        && wasHurtByLivingRecently(state, now, 60L)
+                        && !hasOakskinEffect(mob)) {
+                    yield new Selection(r, CastIntent.SELF, null, hostile, def,
+                            active.windup(), active.safety(), active.maxRange(), def.cooldown());
+                }
+                yield null;
+            }
+            case HELPING_HAND -> {
+                if (passiveSelfOnly) {
+                    yield null;
+                }
+                double infirmaryBonus = (ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT
+                        && HostPolicyHooks.mca().map(h -> h.isOperational() && h.homeHasBuilding(mob, "infirmary")).orElse(false))
+                        ? 0.10D : 0.0D;
+                RecipientEligibility.ScanResult scan = RecipientEligibility.findBestRecipient(
+                        mob, RecipientEligibility.CareKind.ALLY_HEAL_SPELL,
+                        active.minRange(), active.maxRange(), def.effectiveThreshold(),
+                        infirmaryBonus, false, true, false, ActionLease.EffectFamily.HEAL);
+                if (scan.best() == null) {
+                    yield null;
+                }
+                yield new Selection(r, CastIntent.ALLY, scan.best(), hostile, def,
+                        active.windup(), active.safety(), active.maxRange(), def.cooldown());
+            }
+            case CLEAR_SHOT -> {
+                if (passiveSelfOnly || hostile == null || !canAttackHostile(hostile, npcAdapter)) {
+                    yield null;
+                }
+                if (state.stationaryTicks() < 4 && !npcAdapter.isHoldingPosition(mob)) {
+                    yield null;
+                }
+                if (!checkAttackGeometry(hostile, active.minRange(), active.maxRange(),
+                        Math.max(1.5D, active.safety()), r.spell(), npcAdapter)) {
+                    yield null;
+                }
+                yield new Selection(r, CastIntent.ATTACK, hostile, hostile, def,
+                        Math.max(10, active.windup()), Math.max(1.5D, active.safety()),
+                        active.maxRange(), def.cooldown());
+            }
+            case MARK_THREAT -> {
+                if (passiveSelfOnly || hostile == null || !canAttackHostile(hostile, npcAdapter)) {
+                    yield null;
+                }
+                if (!isTargetingProtectedAllyOtherThanSelf(hostile, npcAdapter)) {
+                    yield null;
+                }
+                if (!checkAttackGeometry(hostile, active.minRange(), active.maxRange(),
+                        Math.max(1.5D, active.safety()), r.spell(), npcAdapter)) {
+                    yield null;
+                }
+                yield new Selection(r, CastIntent.ATTACK, hostile, hostile, def,
+                        Math.max(12, active.windup()), Math.max(1.5D, active.safety()),
+                        active.maxRange(), def.cooldown());
+            }
+            case COLD_RETREAT -> {
+                if (passiveSelfOnly || hostile == null || !canAttackHostile(hostile, npcAdapter)) {
+                    yield null;
+                }
+                if (selfHpRatio > def.effectiveThreshold() || !isPursuingSelf(hostile)) {
+                    yield null;
+                }
+                if (!checkAttackGeometry(hostile, active.minRange(), active.maxRange(),
+                        Math.max(1.5D, active.safety()), r.spell(), npcAdapter)) {
+                    yield null;
+                }
+                yield new Selection(r, CastIntent.ATTACK, hostile, hostile, def,
+                        Math.max(8, active.windup()), Math.max(1.5D, active.safety()),
+                        active.maxRange(), def.cooldown());
+            }
+            default -> null;
+        };
+    }
+
+    private Selection pickOrdinary(LivingEntity hostile, boolean outOfCombat, NpcAdapter npcAdapter,
+                                   boolean reactive, ManagedCasterState state, long now,
+                                   boolean passiveSelfOnly, ActiveLesson activeLesson,
+                                   int reservedManaForSecondWind) {
+        double distSqr = outOfCombat ? 0.0D : mob.distanceToSqr(hostile);
+        boolean hurt = mob.getHealth() < mob.getMaxHealth() * MagicNpcsConfig.SUPPORT_HEALTH_THRESHOLD.get();
+        boolean canAttackTarget = !outOfCombat && !passiveSelfOnly && canAttackHostile(hostile, npcAdapter);
+        boolean lineOfSightOk = !outOfCombat && (!MagicNpcsConfig.REQUIRE_LINE_OF_SIGHT.get()
+                || mob.getSensing().hasLineOfSight(hostile));
+
+        boolean hasInfirmary = ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT
+                && HostPolicyHooks.mca().map(h -> h.isOperational() && h.homeHasBuilding(mob, "infirmary")).orElse(false);
+
+        List<Selection> candidates = new ArrayList<>();
+        List<Boolean> matched = new ArrayList<>();
+        double maxSafety = 0.0D;
+        boolean anyAttack = false;
+
+        for (Resolved r : spells) {
+            // Active magical lesson reserves its specific spell against ordinary AI selection (§6 R07).
+            if (activeLesson != null && activeLesson.resolved() == r) {
+                continue;
+            }
             LoadoutEntry e = r.entry();
-            if (state.cooldownRemaining(r.canonicalId(), mob) > 0) {
+            int manaReserve = (r.intent() == CastIntent.ATTACK) ? reservedManaForSecondWind : 0;
+            if (!isEntryReadyAndAffordable(r, state, now, manaReserve)) {
                 continue;
             }
-            if (!IronsBridge.canAfford(mob, r.spell(), effectiveLevel(r))) {
-                continue;
-            }
-            if (!holdsRequiredItem(e)) {
-                continue; // per-spell require_held_item
-            }
-            CastCondition cond = reactive ? e.condition() : null;
-            boolean inRange = distSqr >= e.minRange() * e.minRange()
-                    && distSqr <= e.maxRange() * e.maxRange();
-            SpellEligibility.Verdict verdict = SpellEligibility.roleGate(
-                    e.role(), outOfCombat, hurt, cond, () -> cond.evaluate(mob, t, npcAdapter),
-                    canAttackTarget, inRange, lineOfSightOk);
-            if (verdict == SpellEligibility.Verdict.SKIP) {
-                continue;
-            }
-            boolean condMatched = verdict == SpellEligibility.Verdict.ELIGIBLE_CONDITION_MATCHED;
-            if (e.role() == LoadoutEntry.Role.ATTACK) {
+
+            if (r.intent() == CastIntent.ATTACK) {
+                if (outOfCombat || !canAttackTarget || !lineOfSightOk) {
+                    continue;
+                }
+                if (isGuardRecoveryActive(now)) {
+                    continue;
+                }
+                boolean inRange = distSqr >= e.minRange() * e.minRange()
+                        && distSqr <= e.maxRange() * e.maxRange();
+                CastCondition cond = reactive ? e.condition() : null;
+                SpellEligibility.Verdict v = SpellEligibility.roleGate(
+                        LoadoutEntry.Role.ATTACK, false, hurt, cond, () -> cond.evaluate(mob, hostile, npcAdapter),
+                        true, inRange, true);
+                if (v == SpellEligibility.Verdict.SKIP) {
+                    continue;
+                }
                 anyAttack = true;
                 maxSafety = Math.max(maxSafety, e.safetyRadius());
+                candidates.add(new Selection(r, CastIntent.ATTACK, hostile, hostile, null,
+                        resolveWindup(r), e.safetyRadius(), e.maxRange(), 0L));
+                matched.add(v == SpellEligibility.Verdict.ELIGIBLE_CONDITION_MATCHED);
+            } else if (r.intent() == CastIntent.SELF || r.intent() == CastIntent.SELF_AREA) {
+                boolean condMatched = false;
+                if (e.residentTrigger() == LoadoutEntry.ResidentTrigger.WOUNDED_SELF) {
+                    double selfThresh = e.selfThreshold() != null ? e.selfThreshold() : 0.5D;
+                    if (RecipientEligibility.healthRatio(mob) > selfThresh
+                            || mob.getHealth() >= mob.getMaxHealth()) {
+                        continue;
+                    }
+                    if (!passesAuthoredCondition(e, hostile, npcAdapter, reactive)) {
+                        continue;
+                    }
+                } else if (e.residentTrigger() == LoadoutEntry.ResidentTrigger.INJURED_RECENTLY) {
+                    double selfThresh = e.selfThreshold() != null ? e.selfThreshold() : 0.5D;
+                    if (RecipientEligibility.healthRatio(mob) > selfThresh
+                            || !wasHurtByLivingRecently(state, now, 60L)) {
+                        continue;
+                    }
+                    if (r.canonicalId().equals(OAKSKIN_SPELL_ID) && hasOakskinEffect(mob)) {
+                        continue;
+                    }
+                    if (!passesAuthoredCondition(e, hostile, npcAdapter, reactive)) {
+                        continue;
+                    }
+                } else {
+                    CastCondition cond = reactive ? e.condition() : null;
+                    SpellEligibility.Verdict v = SpellEligibility.roleGate(
+                            LoadoutEntry.Role.SUPPORT, outOfCombat, hurt, cond,
+                            () -> cond.evaluate(mob, hostile, npcAdapter),
+                            false, false, false);
+                    if (v == SpellEligibility.Verdict.SKIP) {
+                        continue;
+                    }
+                    if (r.canonicalId().equals(OAKSKIN_SPELL_ID) && hasOakskinEffect(mob)) {
+                        continue;
+                    }
+                    condMatched = v == SpellEligibility.Verdict.ELIGIBLE_CONDITION_MATCHED;
+                }
+                if (r.intent() == CastIntent.SELF_AREA) {
+                    RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(r.canonicalId());
+                    double areaR = rule.conservativeAreaRadius() > 0.0D ? rule.conservativeAreaRadius() : 4.0D;
+                    if (!LineOfFire.isAreaClearForSupport(mob, mob, areaR, npcAdapter)) {
+                        continue;
+                    }
+                }
+                candidates.add(new Selection(r, r.intent(), null, hostile, null,
+                        resolveWindup(r), e.safetyRadius(), e.maxRange(), 0L));
+                matched.add(condMatched);
+            } else if (r.intent() == CastIntent.ALLY) {
+                if (passiveSelfOnly) {
+                    continue;
+                }
+                if (!passesAuthoredCondition(e, hostile, npcAdapter, reactive)) {
+                    continue;
+                }
+                RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(r.canonicalId());
+                boolean isBuff = rule.classification() == RecipientPolicy.Classification.SELF_OR_EXPLICIT_ALLY;
+                RecipientEligibility.CareKind careKind = isBuff
+                        ? RecipientEligibility.CareKind.ALLY_BUFF_SPELL
+                        : RecipientEligibility.CareKind.ALLY_HEAL_SPELL;
+                double baseThreshold = isBuff ? 1.0D : e.effectiveRecipientHealthAtMost();
+                double infirmaryBonus = (!isBuff && hasInfirmary) ? 0.10D : 0.0D;
+                double maxR = e.effectiveAllyRadius();
+                RecipientEligibility.ScanResult scan = RecipientEligibility.findBestRecipient(
+                        mob, careKind, e.minRange(), maxR, baseThreshold, infirmaryBonus,
+                        false, false, false,
+                        isBuff ? ActionLease.EffectFamily.BUFF : ActionLease.EffectFamily.HEAL);
+                if (scan.best() == null) {
+                    continue;
+                }
+                if (rule.classification() == RecipientPolicy.Classification.ALLY_AREA_FIELD) {
+                    double areaR = rule.conservativeAreaRadius() > 0.0D ? rule.conservativeAreaRadius() : 4.0D;
+                    if (!LineOfFire.isAreaClearForSupport(mob, scan.best(), areaR, npcAdapter)) {
+                        continue;
+                    }
+                }
+                candidates.add(new Selection(r, CastIntent.ALLY, scan.best(), hostile, null,
+                        resolveWindup(r), e.safetyRadius(), maxR, 0L));
+                matched.add(false);
             }
-            candidates.add(r);
-            matched.add(condMatched);
         }
         if (candidates.isEmpty()) {
             return null;
         }
 
-        // Pass B: one corridor scan (only if an ATTACK candidate survived and protection is on), then
-        // weight what is left.
+        // One shared friendly-fire corridor scan for surviving ATTACK candidates.
         LineOfFire.Scan scan = LineOfFire.CLEAR;
-        if (anyAttack && MagicNpcsConfig.FRIENDLY_FIRE_CHECK.get()
-                && (npcAdapter.tracksAllies() || MagicNpcsConfig.PROTECT_BYSTANDERS.get())) {
-            scan = LineOfFire.scan(mob, t, maxSafety, npcAdapter);
+        boolean mustCheckClearance = anyAttack && MagicNpcsConfig.FRIENDLY_FIRE_CHECK.get()
+                && (npcAdapter.tracksAllies() || MagicNpcsConfig.PROTECT_BYSTANDERS.get()
+                || ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.MCA_RESIDENT
+                || ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.VANILLA_VILLAGER
+                || ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.RECRUIT);
+        if (mustCheckClearance) {
+            scan = LineOfFire.scan(mob, hostile, maxSafety, npcAdapter);
         }
-        List<Resolved> castable = new ArrayList<>(candidates.size());
+
+        List<Selection> castable = new ArrayList<>(candidates.size());
         List<Long> weights = new ArrayList<>(candidates.size());
         long totalWeight = 0L;
+        boolean anyBlockedBySafety = false;
         for (int i = 0; i < candidates.size(); i++) {
-            Resolved r = candidates.get(i);
-            LoadoutEntry e = r.entry();
-            if (e.role() == LoadoutEntry.Role.ATTACK
-                    && !scan.clearAt(e.safetyRadius(), SpellCompat.geometryOf(r.spell()))) {
-                continue; // an ally or protected bystander is in the line of fire / blast radius
+            Selection sel = candidates.get(i);
+            LoadoutEntry e = sel.resolved().entry();
+            if (sel.intent() == CastIntent.ATTACK
+                    && !scan.clearAt(e.safetyRadius(), SpellCompat.geometryOf(sel.resolved().spell()))) {
+                anyBlockedBySafety = true;
+                continue;
             }
-            // Saturating arithmetic, deliberately. Math.round returns a long that was being narrowed
-            // to int, and totalWeight was an unguarded int sum — so a large datapack weight, or a
-            // moderate one multiplied by matchedConditionWeightBonus (which allows up to 100), wrapped
-            // negative and made RandomSource.nextInt(negative) throw straight out of canUse() into
-            // Mob#serverAiStep: a "Ticking entity" crash from an over-enthusiastic weight in a JSON file.
             long weight = Math.max(1, e.weight());
             if (Boolean.TRUE.equals(matched.get(i))) {
                 weight = Math.max(1L, Math.round(weight * MagicNpcsConfig.MATCHED_CONDITION_WEIGHT_BONUS.get()));
             }
-            castable.add(r);
+            castable.add(sel);
             weights.add(weight);
             totalWeight = saturatingAdd(totalWeight, weight);
         }
         if (castable.isEmpty()) {
+            if (anyBlockedBySafety) {
+                recordSafetyBackoff();
+            }
             return null;
         }
         long roll = Math.floorMod(mob.getRandom().nextLong(), totalWeight);
@@ -624,74 +1037,131 @@ public class NpcSpellAttackGoal extends Goal {
         return castable.get(castable.size() - 1);
     }
 
-    /**
-     * The per-spell held-item requirement ({@code require_held_item} / {@code required_items} /
-     * {@code required_hand}), restored in 0.6.2 (audit REL-002).
-     *
-     * <p>Distinct from the global {@code equipment.requireSpellFocus}, which gates <em>all</em>
-     * casting: this gates one spell, so a caster can be given a staff-only nuke alongside spells it
-     * can cast bare-handed. An empty {@code required_items} falls back to the spell-focus tag.
-     */
-    boolean holdsRequiredItem(LoadoutEntry entry) {
-        if (!entry.requireHeldItem()) {
-            return true;
-        }
-        return switch (entry.requiredHand()) {
-            case MAIN -> matchesRequirement(mob.getItemInHand(InteractionHand.MAIN_HAND), entry);
-            case OFF -> matchesRequirement(mob.getItemInHand(InteractionHand.OFF_HAND), entry);
-            case EITHER -> matchesRequirement(mob.getItemInHand(InteractionHand.MAIN_HAND), entry)
-                    || matchesRequirement(mob.getItemInHand(InteractionHand.OFF_HAND), entry);
-        };
-    }
-
-    private boolean matchesRequirement(ItemStack stack, LoadoutEntry entry) {
-        if (stack.isEmpty()) {
+    private boolean isEntryReadyAndAffordable(Resolved r, ManagedCasterState state, long now, int reserveMana) {
+        if (state.cooldownRemaining(r.canonicalId(), now) > 0L) {
             return false;
         }
-        if (entry.requiredItems().isEmpty()) {
-            return stack.is(IronsBridge.SPELL_FOCUSES);
-        }
-        for (String ref : entry.requiredItems()) {
-            if (ref.startsWith("#")) {
-                ResourceLocation tagId = ResourceLocation.tryParse(ref.substring(1));
-                if (tagId != null && stack.is(TagKey.create(Registries.ITEM, tagId))) {
-                    return true;
-                }
-            } else {
-                ResourceLocation itemId = ResourceLocation.tryParse(ref);
-                Item item = itemId == null ? null : BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
-                if (item != null && stack.is(item)) {
-                    return true;
+        if (mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null) {
+                FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+                if (econ != null && econ.spellCooldownRemaining(r.canonicalId(), now) > 0L) {
+                    return false;
                 }
             }
         }
-        return false;
+        int cost = r.spell().getManaCost(effectiveLevel(r));
+        if (IronsBridge.currentMana(mob) < cost + reserveMana) {
+            return false;
+        }
+        return holdsRequiredItem(r.entry());
     }
 
-    /** Add without overflowing: an absurd datapack weight should skew selection, never crash the server. */
+    private boolean isActionCooldownActive(String actionKey, long now) {
+        if (!(mob.level() instanceof ServerLevel sl)) {
+            return false;
+        }
+        FieldRecords records = FieldRecords.get(sl);
+        if (records == null) {
+            return false;
+        }
+        FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+        return econ != null && econ.actionCooldownRemaining(actionKey, now) > 0L;
+    }
+
+    private boolean isGuardRecoveryActive(long now) {
+        if (ActorPolicy.classify(mob) != ActorPolicy.SubjectClass.MCA_RESIDENT
+                || !(mob.level() instanceof ServerLevel sl)) {
+            return false;
+        }
+        FieldRecords records = FieldRecords.get(sl);
+        if (records == null) {
+            return false;
+        }
+        FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+        return econ != null && econ.guardRecoveryRemaining(now) > 0L;
+    }
+
+    private boolean passesAuthoredCondition(LoadoutEntry entry, LivingEntity hostile,
+                                            NpcAdapter npcAdapter, boolean reactive) {
+        if (!reactive || entry.condition() == null) {
+            return true;
+        }
+        return entry.condition().evaluate(mob, hostile, npcAdapter);
+    }
+
+    private boolean canAttackHostile(LivingEntity hostile, NpcAdapter npcAdapter) {
+        if (hostile == null || !hostile.isAlive() || hostile == mob) {
+            return false;
+        }
+        if (HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(mob) || h.isCalmlySurrendered(mob)
+                || h.isSurrendered(hostile) || h.isCalmlySurrendered(hostile)
+                || h.isProxy(hostile)).orElse(false)) {
+            return false;
+        }
+        return npcAdapter.canCastAt(mob, hostile);
+    }
+
+    private boolean checkAttackGeometry(LivingEntity hostile, double minRange, double maxRange,
+                                        double safetyRadius, AbstractSpell spell, NpcAdapter npcAdapter) {
+        if (isGuardRecoveryActive(ManagedCasterState.gameTime(mob))) {
+            return false;
+        }
+        double d2 = mob.distanceToSqr(hostile);
+        if (d2 < minRange * minRange || d2 > maxRange * maxRange) {
+            return false;
+        }
+        if (MagicNpcsConfig.REQUIRE_LINE_OF_SIGHT.get() && !mob.getSensing().hasLineOfSight(hostile)) {
+            return false;
+        }
+        LineOfFire.Scan scan = LineOfFire.scan(mob, hostile, safetyRadius, npcAdapter);
+        if (!scan.clearAt(safetyRadius, SpellCompat.geometryOf(spell))) {
+            recordSafetyBackoff();
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isTargetingProtectedAllyOtherThanSelf(LivingEntity hostile, NpcAdapter npcAdapter) {
+        if (!(hostile instanceof Mob hm)) {
+            return false;
+        }
+        LivingEntity victim = hm.getTarget();
+        if (victim == null || !victim.isAlive() || victim == mob) {
+            return false;
+        }
+        return npcAdapter.isAlly(mob, victim)
+                || RecipientEligibility.isEligibleRecipient(mob, victim,
+                        RecipientEligibility.CareKind.ALLY_HEAL_SPELL, false);
+    }
+
+    private boolean isPursuingSelf(LivingEntity hostile) {
+        return hostile instanceof Mob hm && hm.getTarget() == mob;
+    }
+
+    private boolean wasHurtByLivingRecently(ManagedCasterState state, long now, long windowTicks) {
+        if (state.recentAttackerUuid(now, windowTicks) != null) {
+            return true;
+        }
+        return mob.getLastHurtByMob() != null
+                && (mob.tickCount - mob.getLastHurtByMobTimestamp()) <= windowTicks;
+    }
+
+    private static boolean hasOakskinEffect(Mob mob) {
+        MobEffect oakskin = BuiltInRegistries.MOB_EFFECT.getOptional(OAKSKIN_EFFECT_ID).orElse(null);
+        return oakskin != null && mob.hasEffect(oakskin);
+    }
+
+    boolean holdsRequiredItem(LoadoutEntry entry) {
+        return CastRequestValidator.holdsRequiredItem(mob, entry);
+    }
+
     private static long saturatingAdd(long a, long b) {
         long sum = a + b;
         return ((a ^ sum) & (b ^ sum)) < 0 ? Long.MAX_VALUE : sum;
     }
 
-    /**
-     * The level this spell is actually cast at: the loadout's own {@code level} as a floor, raised by
-     * the caster's progression rank where its adapter has one (a Villager Recruit's XP level).
-     *
-     * <p><b>Every</b> read of a spell's level goes through here — the telegraph, the affordability
-     * check, the cast itself, and the diagnostic table. They have to agree: checking whether the mob
-     * can afford level 1 and then asking Iron's to cast level 3 makes {@code MobCastSession.begin}
-     * refuse with {@code INSUFFICIENT_MANA} on every attempt, and the caster silently never casts.
-     *
-     * <p>Computed per decision rather than cached on {@link Resolved}, so a rank-up takes effect
-     * without needing the mob reconciled. {@code adapter().level(mob)} is a synched-data read and the
-     * adapter is already re-resolved on a slow cadence, so this is cheap.
-     */
     int effectiveLevel(Resolved r) {
-        // Bound the authored floor before anything else. Through 0.9.0 the no-rank branches returned
-        // it untouched, so a datapack `"level": 0` or `"level": 900` reached Iron's mana, cast-time
-        // and effect arithmetic unchecked — the same unbounded input the external routes could supply
-        // (roadmap MN-003). The rank bonus is applied on top of an already valid level.
         int floor = CastRequest.boundLevel(r.spell(), r.entry().level());
         double perRank = MagicNpcsConfig.rankLevelPerRank();
         if (perRank <= 0.0) {
@@ -702,13 +1172,10 @@ public class NpcSpellAttackGoal extends Goal {
             return floor;
         }
         int ceiling = Math.min(r.spell().getMaxLevel(), floor + MagicNpcsConfig.rankLevelMaxBonus());
-        // (int) of a double product is a narrowing cast; a huge rank times a huge per-rank value would
-        // otherwise saturate to Integer.MAX_VALUE and then overflow the addition below.
         long ranked = floor + (long) (rank * perRank);
         return (int) Math.max(floor, Math.min(ranked, ceiling));
     }
 
-    /** @return the level {@code entry} would be cast at right now, for the diagnostic table. */
     int effectiveLevel(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -722,31 +1189,16 @@ public class NpcSpellAttackGoal extends Goal {
         return e.castChance() != null ? e.castChance() : MagicNpcsConfig.CAST_CHANCE.get();
     }
 
-    /**
-     * Wind-up ticks the caster spends telegraphing <em>before</em> handing the cast to Iron's.
-     *
-     * <p>An explicit per-spell {@code windup} wins. Otherwise it is the global wind-up: a channelled
-     * spell's own cast time is now run by {@link MobCastSession} as a real Iron's channel, so adding it
-     * here as well would double the delay. Through 0.6.1 the mod simulated the channel itself with a
-     * wind-up equal to the raw cast time and then fired {@code onCast} once at the end, which is
-     * exactly the behaviour {@link MobCastSession} replaces.
-     */
     private int resolveWindup(Resolved r) {
         Integer w = r.entry().windupTicks();
         return w != null ? w : MagicNpcsConfig.CAST_WINDUP_TICKS.get();
     }
 
-    /**
-     * Precedence: explicit per-spell {@code cast_time} > per-spell {@code cast_time_multiplier} >
-     * Iron's own effective cast time. Resolved per cast and passed to the session; the shared spell
-     * object is never modified.
-     */
     private int resolveCastTime(Resolved r) {
         return SpellCompat.effectiveCastTime(r.spell(), effectiveLevel(r), mob,
                 r.entry().castTimeTicks(), r.entry().castTimeMultiplier());
     }
 
-    /** Precedence: explicit per-spell ticks > per-spell multiplier > global multiplier; always floored. */
     private int resolveCooldown(Resolved r) {
         return resolveCooldown(r.entry(), r.spell());
     }
@@ -760,18 +1212,7 @@ public class NpcSpellAttackGoal extends Goal {
                 MagicNpcsConfig.MIN_COOLDOWN_TICKS.get());
     }
 
-    /**
-     * @return the cooldown, in ticks, this caster takes for {@code spell} — the loadout entry's
-     *         overrides when {@code mob}'s installed loadout contains the spell, the global rules
-     *         otherwise.
-     *
-     *         <p>Shared with {@link DetachedCastDriver} so a scripted cast and a chosen cast start
-     *         the same cooldown. The driver used to start none at all, which let a script recast the
-     *         same spell every tick.
-     */
     static int cooldownFor(Mob mob, ResourceLocation spellId, AbstractSpell spell) {
-        // Compared canonically: a script asking for `irons_spellbooks:devour` must find the loadout
-        // entry an author wrote as `devour`, or the two paths give one spell two different rests.
         ResourceLocation canonical = spell != null && spell.getSpellResource() != null
                 ? spell.getSpellResource()
                 : IronsBridge.canonicalId(spellId);
@@ -786,16 +1227,23 @@ public class NpcSpellAttackGoal extends Goal {
         return resolveCooldown(null, spell);
     }
 
-    /**
-     * Push the next decision out by {@code ticks} <em>game</em> ticks. Only ever moves the deadline
-     * later, so a cheap early-out cannot shorten a cooldown another path already imposed.
-     */
+    /** Find the installed {@link LoadoutEntry} for {@code canonicalId}, used by {@link CastRequestValidator}. */
+    LoadoutEntry findInstalledEntry(ResourceLocation canonicalId) {
+        if (canonicalId == null) {
+            return null;
+        }
+        for (Resolved r : spells) {
+            if (r.canonicalId().equals(canonicalId)) {
+                return r.entry();
+            }
+        }
+        return null;
+    }
+
     private void scheduleNextDecision(int ticks) {
         ManagedCasterState state = state();
         int at = mob.tickCount + Math.max(1, ticks);
         if (at > state.nextDecisionTick()) {
-            // Remember whether this deadline came from the (long) idle cadence, so acquiring a target
-            // can pull it back in rather than waiting the idle window out. See canUse().
             state.scheduleDecision(at, ticks >= idleInterval() && idleInterval() > combatInterval());
         }
     }
@@ -808,7 +1256,6 @@ public class NpcSpellAttackGoal extends Goal {
         return MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT_INTERVAL_TICKS.get();
     }
 
-    /** @return the mob's adapter, re-resolved on a slow cadence so post-spawn taming/teaming is honoured. */
     NpcAdapter adapter() {
         if (adapter == null || mob.tickCount - adapterResolvedAt >= ADAPTER_REFRESH_TICKS) {
             adapter = NpcAdapters.resolve(mob);
@@ -817,24 +1264,20 @@ public class NpcSpellAttackGoal extends Goal {
         return adapter;
     }
 
-    // --- Diagnostics seam (/magicnpcs why) ---
+    // --- Diagnostics seam (/magicnpcs why) -------------------------------------------------------
 
-    /** @return true while a wind-up telegraph is glowing on the caster (out-of-combat casts play none). */
     boolean telegraphApplied() {
         return glowApplied;
     }
 
-    /** The loadout this goal was built from — the authoritative answer, not a re-resolution. */
     public SpellcasterLoadout loadout() {
         return loadout;
     }
 
-    /** The mob this goal is installed on, so a diagnostic can look up its managed state. */
     public Mob mob() {
         return mob;
     }
 
-    /** The loadout entries that survived construction (blacklist, unknown id, unsupported/unverified). */
     List<LoadoutEntry> castableEntries() {
         List<LoadoutEntry> out = new ArrayList<>(spells.size());
         for (Resolved r : spells) {
@@ -843,27 +1286,19 @@ public class NpcSpellAttackGoal extends Goal {
         return out;
     }
 
-    /**
-     * @return ticks until {@code spell} comes off cooldown, or 0 if it is ready. Canonicalised, so
-     *         {@code /magicnpcs why} reports the same rest for an alias entry as for the spell.
-     *         Saturated into an {@code int} for display only — the stored deadline stays a long.
-     */
     int cooldownRemaining(ResourceLocation spell) {
         long remaining = state().cooldownRemaining(IronsBridge.canonicalId(spell), mob);
         return (int) Math.min(Integer.MAX_VALUE, remaining);
     }
 
-    /** @return ticks until this goal will next consider casting, or 0 if it would consider it now. */
     int ticksUntilNextDecision() {
         return Math.max(0, state().nextDecisionTick() - mob.tickCount);
     }
 
-    /** @return the live cast session, or {@code null} when the caster is not channelling. */
     MobCastSession session() {
         return session;
     }
 
-    /** @return the resolved cooldown (ticks) this goal would apply after casting {@code entry}. */
     int plannedCooldown(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -873,7 +1308,6 @@ public class NpcSpellAttackGoal extends Goal {
         return 0;
     }
 
-    /** @return the danger shape of {@code entry}'s spell, for the friendly-fire diagnostic. */
     LineOfFire.Geometry geometryOf(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -883,7 +1317,6 @@ public class NpcSpellAttackGoal extends Goal {
         return LineOfFire.Geometry.CORRIDOR;
     }
 
-    /** @return the wind-up (ticks) this goal would use for {@code entry}. */
     int plannedWindup(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -893,7 +1326,6 @@ public class NpcSpellAttackGoal extends Goal {
         return 0;
     }
 
-    /** @return the native cast duration (ticks) this goal would use for {@code entry}. */
     int plannedCastTime(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -903,7 +1335,6 @@ public class NpcSpellAttackGoal extends Goal {
         return 0;
     }
 
-    /** @return Iron's own effective cast time (ticks) for {@code entry}, before any loadout override. */
     int ironsEffectiveCastTime(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -913,7 +1344,6 @@ public class NpcSpellAttackGoal extends Goal {
         return 0;
     }
 
-    /** @return whether {@code entry}'s spell actually charges, so the overrides apply to it at all. */
     boolean hasCastDuration(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -923,7 +1353,6 @@ public class NpcSpellAttackGoal extends Goal {
         return false;
     }
 
-    /** @return Iron's mana cost of {@code entry} at its configured level, for the diagnostic table. */
     int manaCost(LoadoutEntry entry) {
         for (Resolved r : spells) {
             if (r.entry() == entry) {
@@ -933,12 +1362,12 @@ public class NpcSpellAttackGoal extends Goal {
         return 0;
     }
 
-    /**
-     * One loadout entry paired with the spell it resolved to, and with that spell's one canonical id.
-     *
-     * <p>{@code entry.spell()} is what the author wrote and stays that way for diagnostics;
-     * {@code canonicalId} is what cooldowns, retained keys and cast events use, so an alias cannot
-     * become a second spell with its own rest timer (roadmap MN-005).
-     */
-    private record Resolved(LoadoutEntry entry, AbstractSpell spell, ResourceLocation canonicalId) {}
+    private record Resolved(LoadoutEntry entry, AbstractSpell spell, ResourceLocation canonicalId, CastIntent intent) {}
+
+    private record ActiveLesson(LessonDefinition def, Resolved resolved, double minRange, double maxRange,
+                                double safety, int windup) {}
+
+    private record Selection(Resolved resolved, CastIntent intent, LivingEntity recipient,
+                             LivingEntity hostileContext, LessonDefinition lesson, int windup,
+                             double safetyRadius, double maxRange, long lessonCooldown) {}
 }

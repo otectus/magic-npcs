@@ -133,7 +133,7 @@ final class EasyNpcDiagnostics {
             }
         }
         out.detail("objectives: " + (names.isEmpty() ? "none" : String.join(", ", names)));
-        if (!MagicNpcsConfig.EASYNPC_USE_OBJECTIVE.get()) {
+        if (!MagicNpcsConfig.easyNpcUseObjective()) {
             out.detail("casting objective: not registered (easynpc.useObjective is off). Datapack "
                     + "loadouts and schools still work.");
         } else if (ours == null) {

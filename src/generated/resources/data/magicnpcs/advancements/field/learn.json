@@ -1,0 +1,41 @@
+{
+  "advancements": [
+    {
+      "advancement": {
+        "parent": "magicnpcs:field/root",
+        "criteria": {
+          "done": {
+            "trigger": "minecraft:impossible"
+          }
+        },
+        "display": {
+          "announce_to_chat": true,
+          "description": {
+            "translate": "advancement.magicnpcs.field.learn.desc"
+          },
+          "frame": "task",
+          "hidden": false,
+          "icon": {
+            "item": "minecraft:book"
+          },
+          "show_toast": true,
+          "title": {
+            "translate": "advancement.magicnpcs.field.learn.title"
+          }
+        },
+        "requirements": [
+          [
+            "done"
+          ]
+        ],
+        "sends_telemetry_event": true
+      },
+      "conditions": [
+        {
+          "type": "forge:mod_loaded",
+          "modid": "irons_spellbooks"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "chance": 0.0,
+  "enabled": true,
+  "format": 1,
+  "mana_regen": 3.0,
+  "max_mana": 80.0,
+  "priority": 0,
+  "professions": [
+    "minecraft:librarian"
+  ],
+  "role": "civilian",
+  "spells": [],
+  "subjects": [
+    "magicnpcs:second_wind",
+    "magicnpcs:helping_hand",
+    "magicnpcs:clear_shot"
+  ]
+}

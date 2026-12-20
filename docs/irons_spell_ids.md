@@ -3,7 +3,7 @@
 A reference of the spell registry IDs you can put in a loadout's `spell` field. Every ID below is
 fully namespaced as `irons_spellbooks:<id>`.
 
-> **This list is version-specific and generated from Iron's Spellbooks 1.20.1 **3.16.1**.** Spells are
+> **This list covers all `111` spells verified against Iron's Spellbooks `1.20.1-3.16.4`.** Spells are
 > added/renamed between Iron's versions, so the *authoritative* list is always the one in your running
 > game. Run **`/magicnpcs spells`** (or `/magicnpcs spells <text>` to filter) in-game for the live list,
 > including each spell's school, rarity, **default cooldown**, and cast type.
@@ -47,10 +47,10 @@ See [mob-friendly-spells.md](mob-friendly-spells.md) for the full suitability gu
 
 ### lightning
 `ascension`, ▶`ball_lightning`, `chain_lightning`, `charge`, `electrocute`, `lightning_bolt`,
-▶`lightning_lance`, `shockwave`, `thunder_step`, `thunderstorm`, `volt_strike`
+▶`lightning_lance`, `shockwave`, `thunderstorm`, `volt_strike`
 
 ### holy
-`blessing_of_life`, `cleanse`, `cloud_of_regeneration`, `divine_smite`, `fortify`, `greater_heal`,
+`angel_wing`, `blessing_of_life`, `cleanse`, `cloud_of_regeneration`, `divine_smite`, `fortify`, `greater_heal`,
 ▶`guiding_bolt`, `haste`, `heal`, `healing_circle`, `sunbeam`, `wisp`
 
 ### ender
@@ -63,9 +63,9 @@ See [mob-friendly-spells.md](mob-friendly-spells.md) for the full suitability gu
 `ray_of_siphoning`, `sacrifice`, ▶`wither_skull`
 
 ### evocation
-`arrow_volley`, `chain_creeper`, `creeper_revenge`, `fang_strike`, `fang_swirl`, `fang_ward`,
+`arrow_volley`, `chain_creeper`, `fang_strike`, `fang_swirl`, `fang_ward`,
 `firecracker`, `gust`,
-`invisibility`, `lob_creeper`, `shield`, `slow`, `spectral_hammer`, `summon_horse`, `summon_vex`,
+`invisibility`, `lob_creeper`, `scapegoat`, `shield`, `slow`, `spectral_hammer`, `summon_horse`, `summon_vex`,
 `throw`, `wololo`
 
 ### nature
@@ -74,7 +74,7 @@ See [mob-friendly-spells.md](mob-friendly-spells.md) for the full suitability gu
 
 ### eldritch
 `abyssal_shroud`, ▶`eldritch_blast`, `planar_sight`, `pocket_dimension`, `sculk_tentacles`,
-`sonic_boom`, `telekinesis`, `void_tentacles`
+`sonic_boom`, `telekinesis`
 
 > A few spells exist in code but use a slightly different registry id than their class name suggests
 > (e.g. Holy "Angel Wings" registers as `angel_wing`). When in doubt, trust `/magicnpcs spells` over

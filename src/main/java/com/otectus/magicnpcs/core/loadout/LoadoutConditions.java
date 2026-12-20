@@ -137,4 +137,50 @@ public record LoadoutConditions(
     private static boolean notEmpty(Set<?> set) {
         return set != null && !set.isEmpty();
     }
+
+    /**
+     * Positive role scope per §11: true when {@code npc_traits} requires a role predicate via
+     * {@code all_of} (containing at least one {@code magicnpcs:role/*} id) OR a non-empty
+     * {@code any_of} made exclusively of {@code magicnpcs:role/*} ids. A negative {@code none_of}
+     * predicate never grants scope permission.
+     */
+    public boolean hasPositiveRoleScope() {
+        if (notEmpty(traitsAllOf)) {
+            for (ResourceLocation id : traitsAllOf) {
+                if (isRoleTraitId(id)) {
+                    return true;
+                }
+            }
+        }
+        if (notEmpty(traitsAnyOf)) {
+            boolean allRoles = true;
+            for (ResourceLocation id : traitsAnyOf) {
+                if (!isRoleTraitId(id)) {
+                    allRoles = false;
+                    break;
+                }
+            }
+            if (allRoles) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isRoleTraitId(ResourceLocation id) {
+        return id != null
+                && "magicnpcs".equals(id.getNamespace())
+                && id.getPath().startsWith("role/");
+    }
+
+    /** True when this conditions block checks dynamic world/environmental state that can change over time. */
+    public boolean hasDynamicWorldTerms() {
+        return (time != null && time != TimeOfDay.ANY)
+                || Boolean.TRUE.equals(requireRaid)
+                || Boolean.TRUE.equals(requireStorm)
+                || notEmpty(moonPhases)
+                || notEmpty(biomes)
+                || minY != null
+                || maxY != null;
+    }
 }

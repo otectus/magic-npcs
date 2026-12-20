@@ -259,6 +259,26 @@ public final class NpcAdapters {
             return combined;
         }
 
+        @Override
+        public boolean isHoldingPosition(Mob mob) {
+            for (NpcAdapter adapter : all) {
+                if (adapter.isHoldingPosition(mob)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean isPassiveSelfRescueOnly(Mob mob) {
+            for (NpcAdapter adapter : all) {
+                if (adapter.isPassiveSelfRescueOnly(mob)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** Named for the diagnostics, which print the adapter's simple class name. */
         @Override
         public String toString() {

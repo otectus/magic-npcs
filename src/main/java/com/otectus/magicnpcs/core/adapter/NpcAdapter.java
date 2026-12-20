@@ -201,6 +201,22 @@ public interface NpcAdapter {
     }
 
     /**
+     * @return true when this NPC currently holds an authoritative hold/stay/formation order
+     *         (used by the {@code clear_shot} lesson stationary check).
+     */
+    default boolean isHoldingPosition(Mob mob) {
+        return movementPolicy(mob).pinned();
+    }
+
+    /**
+     * @return true when this NPC is in a passive state permitting self-rescue only (no offense,
+     *         no ally excursions — e.g. Villager Recruits passive state 3, §9 R13).
+     */
+    default boolean isPassiveSelfRescueOnly(Mob mob) {
+        return false;
+    }
+
+    /**
      * A mod command system's answer to "may this NPC move, and how far".
      *
      * @param freedom how much latitude the NPC has

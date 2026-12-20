@@ -61,4 +61,30 @@ class PositiveProfileTest {
         assertEquals(PositiveProfile.Verdict.SKIP,
                 PositiveProfile.verdictFor(IRONS, false, null));
     }
+
+    /** A19 / Q01: a loaded host whose version disagrees with the profile pin must fail. */
+    @Test
+    void versionMismatchFailsEvenWhenHostIsPresent() {
+        assertEquals(PositiveProfile.Verdict.VERSION_MISMATCH,
+                PositiveProfile.verdictFor(IRONS, true, "1.20.1-3.16.4", Set.of(IRONS),
+                        java.util.Map.of(IRONS, "1.20.1-3.15.0"), Set.of()));
+        assertEquals(PositiveProfile.Verdict.RUN,
+                PositiveProfile.verdictFor(IRONS, true, "1.20.1-3.15.0", Set.of(IRONS),
+                        java.util.Map.of(IRONS, "1.20.1-3.15.0"), Set.of()));
+    }
+
+    /** Q01/Q02: a forbidden mod loaded in a standalone profile (e.g. field-only) must fail. */
+    @Test
+    void forbiddenLoadedModFailsProfile() {
+        assertEquals(PositiveProfile.Verdict.FORBIDDEN_LOADED,
+                PositiveProfile.verdictFor("mca", true, "7.7.5+1.20.1", Set.of("mca"),
+                        java.util.Map.of("mca", "7.7.5+1.20.1"), Set.of("irons_spellbooks=1.20.1-3.16.4")));
+    }
+
+    @Test
+    void parseExpectedVersionsHandlesMultiplePins() {
+        var pins = PositiveProfile.parseExpectedVersions("irons_spellbooks=1.20.1-3.15.0, mca=7.7.5+1.20.1");
+        assertEquals("1.20.1-3.15.0", pins.get("irons_spellbooks"));
+        assertEquals("7.7.5+1.20.1", pins.get("mca"));
+    }
 }

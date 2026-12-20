@@ -1,0 +1,14 @@
+{
+  "action": "helping_hand",
+  "cooldown": 600,
+  "description": "lesson.magicnpcs.helping_hand.description",
+  "enabled": true,
+  "format": 1,
+  "icon": "magicnpcs:textures/gui/lessons/helping_hand.png",
+  "min_range": 2.0,
+  "range": 8.0,
+  "spell": "irons_spellbooks:blessing_of_life",
+  "starting": false,
+  "threshold": 0.65,
+  "title": "lesson.magicnpcs.helping_hand.title"
+}

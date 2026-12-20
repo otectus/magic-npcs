@@ -1,0 +1,28 @@
+{
+  "chance": 0.5,
+  "enabled": true,
+  "format": 1,
+  "mana_regen": 2.0,
+  "max_mana": 60.0,
+  "priority": 0,
+  "professions": [
+    "minecraft:farmer"
+  ],
+  "role": "civilian",
+  "spells": [
+    {
+      "cooldown": 1800,
+      "level": 1,
+      "recipient": "self",
+      "role": "support",
+      "self_threshold": 0.7,
+      "spell": "irons_spellbooks:oakskin",
+      "trigger": "injured_recently",
+      "weight": 1
+    }
+  ],
+  "subjects": [
+    "magicnpcs:dress_wounds",
+    "magicnpcs:bark_guard"
+  ]
+}

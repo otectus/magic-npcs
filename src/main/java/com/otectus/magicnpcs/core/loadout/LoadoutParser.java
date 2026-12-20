@@ -145,11 +145,14 @@ public final class LoadoutParser {
             conditions = parseConditions(GsonHelper.getAsJsonObject(json, LoadoutJson.CONDITIONS), strict, problems);
         }
 
+        boolean defaultAllowTraining = SpellcasterLoadout.defaultAllowTraining(tier, entityType, resourceId);
+        boolean allowTraining = getBoolean(json, LoadoutJson.ALLOW_TRAINING, defaultAllowTraining, "", problems);
+
         List<LoadoutEntry> spells = parseSpells(json, enabled, strict, checks, problems);
 
         SpellcasterLoadout loadout = new SpellcasterLoadout(entityType, profession, maxMana, manaRegen,
                 List.copyOf(spells), equipment, conditions, poolWeight, resourceId, replace, enabled,
-                tier, goalPriority, nativeAttack, casterChance);
+                tier, goalPriority, nativeAttack, casterChance, allowTraining);
 
         boolean fatal = false;
         for (LoadoutProblem p : problems) {
@@ -307,9 +310,28 @@ public final class LoadoutParser {
 
     // --- spell entries -----------------------------------------------------------------------
 
+    /**
+     * Public entry parser usable by both {@code spellcasters/*.json} and {@code resident_roles/*.json}.
+     *
+     * @param residentMode true when parsing a {@code resident_roles} spell row (allows {@code trigger}
+     *                     and {@code self_threshold}, and rejects unknown keys strictly)
+     */
+    public static LoadoutEntry parseSpellEntry(JsonObject o, String pointer, boolean strict,
+                                               boolean residentMode, RegistryChecks checks,
+                                               List<LoadoutProblem> problems) {
+        return parseEntry(o, pointer, strict, residentMode, checks, problems);
+    }
+
     private static LoadoutEntry parseEntry(JsonObject o, String pointer, boolean strict,
                                            RegistryChecks checks, List<LoadoutProblem> problems) {
-        LoadoutSchema.checkKeys(o, LoadoutSchema.SPELL_KEYS, pointer, strict, problems);
+        return parseEntry(o, pointer, strict, false, checks, problems);
+    }
+
+    private static LoadoutEntry parseEntry(JsonObject o, String pointer, boolean strict,
+                                           boolean residentMode, RegistryChecks checks,
+                                           List<LoadoutProblem> problems) {
+        LoadoutSchema.checkKeys(o, residentMode ? LoadoutSchema.RESIDENT_SPELL_KEYS : LoadoutSchema.SPELL_KEYS,
+                pointer, residentMode || strict, problems);
         if (!o.has(LoadoutJson.SPELL)) {
             problems.add(LoadoutProblem.error("MISSING_SPELL", pointer,
                     "each \"spells\" entry needs a \"spell\" id",
@@ -461,17 +483,132 @@ public final class LoadoutParser {
                     "\"required_items\" is listed but \"require_held_item\" is not true, so the list is ignored",
                     "add \"" + LoadoutJson.REQUIRE_HELD_ITEM + "\": true"));
         }
-        // Only worth saying when the author actually chose a value: a SUPPORT entry left on the
-        // defaults (which is what the data generator writes for every one of ours) has not been
-        // configured wrongly, and flagging it would put a line of noise under every shipped loadout.
-        if (role == LoadoutEntry.Role.SUPPORT && (minRange != 0.0 || maxRange != 20.0)) {
+        // 0.9.2 recipient & ally support fields (§11 R09).
+        com.otectus.magicnpcs.core.caster.CastIntent recipient = null;
+        if (o.has(LoadoutJson.RECIPIENT)) {
+            try {
+                recipient = com.otectus.magicnpcs.core.caster.CastIntent.parse(
+                        GsonHelper.getAsString(o, LoadoutJson.RECIPIENT));
+            } catch (Exception ex) {
+                problems.add(LoadoutProblem.error("BAD_RECIPIENT", pointer + "/" + LoadoutJson.RECIPIENT,
+                        String.valueOf(ex.getMessage()), "one of: enemy, self, ally, self_area"));
+                return null;
+            }
+            if (role == LoadoutEntry.Role.ATTACK && recipient != com.otectus.magicnpcs.core.caster.CastIntent.ATTACK) {
+                problems.add(LoadoutProblem.error("INCOMPATIBLE_RECIPIENT", pointer + "/" + LoadoutJson.RECIPIENT,
+                        "role 'attack' requires recipient 'enemy', got '" + recipient.jsonValue() + "'",
+                        "set role to 'support' or recipient to 'enemy'"));
+                return null;
+            }
+            if (role == LoadoutEntry.Role.SUPPORT && recipient == com.otectus.magicnpcs.core.caster.CastIntent.ATTACK) {
+                problems.add(LoadoutProblem.error("INCOMPATIBLE_RECIPIENT", pointer + "/" + LoadoutJson.RECIPIENT,
+                        "role 'support' cannot use recipient 'enemy'",
+                        "use 'self', 'ally', or 'self_area'"));
+                return null;
+            }
+        }
+        Double recipientHealthAtMost = null;
+        if (o.has(LoadoutJson.RECIPIENT_HEALTH_AT_MOST)) {
+            if (role != LoadoutEntry.Role.SUPPORT
+                    || (recipient != null && recipient != com.otectus.magicnpcs.core.caster.CastIntent.ALLY)) {
+                problems.add(LoadoutProblem.error("RECIPIENT_FIELD_INVALID",
+                        pointer + "/" + LoadoutJson.RECIPIENT_HEALTH_AT_MOST,
+                        "recipient_health_at_most is only valid for ally support entries"));
+                return null;
+            }
+            double val;
+            try {
+                val = GsonHelper.getAsDouble(o, LoadoutJson.RECIPIENT_HEALTH_AT_MOST);
+            } catch (Exception ex) {
+                problems.add(LoadoutProblem.error("NOT_A_NUMBER",
+                        pointer + "/" + LoadoutJson.RECIPIENT_HEALTH_AT_MOST,
+                        "recipient_health_at_most must be a number in (0, 1]"));
+                return null;
+            }
+            if (!Double.isFinite(val) || val <= 0.0 || val > 1.0) {
+                problems.add(LoadoutProblem.error("BAD_RECIPIENT_HEALTH",
+                        pointer + "/" + LoadoutJson.RECIPIENT_HEALTH_AT_MOST,
+                        "recipient_health_at_most must be finite in (0, 1], got " + val));
+                return null;
+            }
+            recipientHealthAtMost = val;
+        }
+        Double allyRadius = null;
+        if (o.has(LoadoutJson.ALLY_RADIUS)) {
+            if (role != LoadoutEntry.Role.SUPPORT
+                    || (recipient != null && recipient != com.otectus.magicnpcs.core.caster.CastIntent.ALLY)) {
+                problems.add(LoadoutProblem.error("RECIPIENT_FIELD_INVALID",
+                        pointer + "/" + LoadoutJson.ALLY_RADIUS,
+                        "ally_radius is only valid for ally support entries"));
+                return null;
+            }
+            double val;
+            try {
+                val = GsonHelper.getAsDouble(o, LoadoutJson.ALLY_RADIUS);
+            } catch (Exception ex) {
+                problems.add(LoadoutProblem.error("NOT_A_NUMBER",
+                        pointer + "/" + LoadoutJson.ALLY_RADIUS,
+                        "ally_radius must be a number in [1, 12]"));
+                return null;
+            }
+            if (!Double.isFinite(val) || val < 1.0 || val > 12.0) {
+                problems.add(LoadoutProblem.error("BAD_ALLY_RADIUS",
+                        pointer + "/" + LoadoutJson.ALLY_RADIUS,
+                        "ally_radius must be finite in [1, 12], got " + val));
+                return null;
+            }
+            allyRadius = val;
+        }
+        LoadoutEntry.ResidentTrigger residentTrigger = LoadoutEntry.ResidentTrigger.ORDINARY;
+        Double selfThreshold = null;
+        if (residentMode) {
+            if (o.has(LoadoutJson.TRIGGER)) {
+                try {
+                    residentTrigger = LoadoutEntry.ResidentTrigger.parse(
+                            GsonHelper.getAsString(o, LoadoutJson.TRIGGER));
+                } catch (Exception ex) {
+                    problems.add(LoadoutProblem.error("BAD_TRIGGER", pointer + "/" + LoadoutJson.TRIGGER,
+                            String.valueOf(ex.getMessage())));
+                    return null;
+                }
+                if (residentTrigger != LoadoutEntry.ResidentTrigger.ORDINARY
+                        && (role != LoadoutEntry.Role.SUPPORT
+                        || (recipient != null && recipient != com.otectus.magicnpcs.core.caster.CastIntent.SELF))) {
+                    problems.add(LoadoutProblem.error("INCOMPATIBLE_TRIGGER", pointer + "/" + LoadoutJson.TRIGGER,
+                            "trigger '" + residentTrigger.jsonValue() + "' requires self support"));
+                    return null;
+                }
+            }
+            if (o.has(LoadoutJson.SELF_THRESHOLD)) {
+                double val;
+                try {
+                    val = GsonHelper.getAsDouble(o, LoadoutJson.SELF_THRESHOLD);
+                } catch (Exception ex) {
+                    problems.add(LoadoutProblem.error("NOT_A_NUMBER", pointer + "/" + LoadoutJson.SELF_THRESHOLD,
+                            "self_threshold must be a finite number in (0, 1]"));
+                    return null;
+                }
+                if (!Double.isFinite(val) || val <= 0.0 || val > 1.0) {
+                    problems.add(LoadoutProblem.error("BAD_SELF_THRESHOLD", pointer + "/" + LoadoutJson.SELF_THRESHOLD,
+                            "self_threshold must be finite in (0, 1], got " + val));
+                    return null;
+                }
+                selfThreshold = val;
+            }
+        }
+
+        // Only worth saying when the author actually chose a value on a non-ally SUPPORT entry.
+        if (role == LoadoutEntry.Role.SUPPORT
+                && recipient != com.otectus.magicnpcs.core.caster.CastIntent.ALLY
+                && (minRange != 0.0 || maxRange != 20.0)) {
             problems.add(LoadoutProblem.info("SUPPORT_RANGE_IGNORED", pointer,
-                    "SUPPORT spells are self-cast, so min_range/max_range have no effect on this entry"));
+                    "SUPPORT spells without recipient='ally' are self-cast, so min_range/max_range have no effect"));
         }
 
         return new LoadoutEntry(spellId, level, weight, minRange, maxRange, safety, role,
                 castChance, cooldown, cooldownMult, castTime, castTimeMult, windup, condition,
-                requireHeld, requiredItems, hand);
+                requireHeld, requiredItems, hand, recipient, recipientHealthAtMost, allyRadius,
+                residentTrigger, selfThreshold);
     }
 
     /**

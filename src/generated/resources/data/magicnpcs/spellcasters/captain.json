@@ -1,4 +1,5 @@
 {
+  "allow_training": true,
   "entity_type": "recruits:captain",
   "mana_regen": 10.0,
   "max_mana": 140.0,

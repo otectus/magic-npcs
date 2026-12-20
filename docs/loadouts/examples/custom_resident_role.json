@@ -1,0 +1,43 @@
+{
+  "_comment": "Example resident_roles override (place at data/<your_pack>/resident_roles/warden.json to tune or override the built-in MCA guard profile).",
+  "format": 1,
+  "enabled": true,
+  "professions": [
+    "mca:guard"
+  ],
+  "role": "defender",
+  "priority": 10,
+  "chance": 0.3,
+  "max_mana": 85,
+  "mana_regen": 3,
+  "subjects": [
+    "magicnpcs:clear_shot",
+    "magicnpcs:mark_threat"
+  ],
+  "spells": [
+    {
+      "spell": "irons_spellbooks:magic_missile",
+      "role": "attack",
+      "recipient": "enemy",
+      "level": 1,
+      "weight": 3,
+      "min_range": 5,
+      "max_range": 16,
+      "safety_radius": 1.5,
+      "windup": 12,
+      "cooldown": 100
+    },
+    {
+      "spell": "irons_spellbooks:guiding_bolt",
+      "role": "attack",
+      "recipient": "enemy",
+      "level": 1,
+      "weight": 1,
+      "min_range": 6,
+      "max_range": 18,
+      "safety_radius": 1.5,
+      "windup": 12,
+      "cooldown": 240
+    }
+  ]
+}

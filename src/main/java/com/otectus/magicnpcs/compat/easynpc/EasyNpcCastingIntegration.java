@@ -24,25 +24,48 @@ final class EasyNpcCastingIntegration {
 
     private EasyNpcCastingIntegration() {}
 
+    /**
+     * One-time registration into Easy NPC's static registries, at mod construction.
+     *
+     * <p>Reads no config. {@code easynpc.useObjective} is a per-world SERVER setting, and a SERVER
+     * spec is not loaded until a world is: through 0.9.1 this method read it here, which throws
+     * {@code IllegalStateException} in a development runtime (so no dev run with Easy NPC could even
+     * start) and silently reads the default in production. The objective is therefore always
+     * registered, and {@link EasyNpcSpellObjective#createGoal} consults the setting when Easy NPC
+     * actually asks for a goal.
+     */
     static void init() {
-        if (MagicNpcsConfig.EASYNPC_USE_OBJECTIVE.get()) {
-            ObjectiveRegistry.register(EasyNpcSpellObjective.ID, new EasyNpcSpellObjective());
-            // Easy NPC caches the Goal object its factory returned; without this the cache would
-            // outlive the goal on any loadout change. See CasterGoalListeners.
-            CasterGoalListeners.register(EasyNpcSpellObjective::onCastingGoalChanged);
-        }
+        ObjectiveRegistry.register(EasyNpcSpellObjective.ID, new EasyNpcSpellObjective());
+        // Easy NPC caches the Goal object its factory returned; without this the cache would
+        // outlive the goal on any loadout change. See CasterGoalListeners.
+        CasterGoalListeners.register(EasyNpcSpellObjective::onCastingGoalChanged);
         ActionRegistry.register(EasyNpcCastAction.ID, new EasyNpcCastAction());
         EasyNpcConditions.register();
 
+        MagicNpcs.LOGGER.info("Easy NPC casting hooks registered: objective {} (honours "
+                        + "easynpc.useObjective per world), action {}, dialog conditions {}, {}, {}.",
+                EasyNpcSpellObjective.ID, EasyNpcCastAction.ID, EasyNpcConditions.HAS_SCHOOL,
+                EasyNpcConditions.CAN_CAST, EasyNpcConditions.HAS_MANA);
+    }
+
+    /**
+     * Attach the server-lifetime listener for a server that is starting. Idempotent.
+     *
+     * <p>Paired with {@link #shutdown()}: through 0.9.1 the listener was registered once at mod
+     * construction and removed when the first server stopped, so the second world opened in the same
+     * client session had no state listener at all (roadmap MN-010).
+     */
+    static void activate() {
+        if (stateListener != null) {
+            return;
+        }
         stateListener = new EasyNpcStateListener();
         EasyNPCEventRegistry.registerStateEventListener(stateListener);
+    }
 
-        MagicNpcs.LOGGER.info("Easy NPC casting hooks registered: objective {}, action {}, "
-                        + "dialog conditions {}, {}, {}.",
-                MagicNpcsConfig.EASYNPC_USE_OBJECTIVE.get()
-                        ? EasyNpcSpellObjective.ID : "(disabled by easynpc.useObjective)",
-                EasyNpcCastAction.ID, EasyNpcConditions.HAS_SCHOOL, EasyNpcConditions.CAN_CAST,
-                EasyNpcConditions.HAS_MANA);
+    /** @return whether the server-lifetime listener is attached, for the lifecycle GameTest. */
+    static boolean active() {
+        return stateListener != null;
     }
 
     /**

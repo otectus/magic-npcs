@@ -3,6 +3,57 @@
 All notable changes to Magic NPCs are documented here. Versions follow
 `MAJOR.MINOR.PATCH`; this is a pre-1.0 line.
 
+## [0.9.2] — 2026-12-20 — Field lessons and village magic
+
+A major feature, integration, and architecture release delivering a complete survival loop for
+inspecting and training allies, dedicated **MCA Reborn 7.7.5+1.20.1** village magic and mentorship,
+hardened **Villager Recruits** ownership and order rules, optional **Runecraft companion bridges**,
+a unified casting pipeline with verified ally/self recipient binding, durable economy persistence,
+and standalone operation without Iron's Spellbooks.
+
+### Added
+
+- **Overhauled School Tome UI & Wire Protocol (`magicnpcs:tome` v1).** Right-click an NPC to open **Inspect**, sneak-right-click to open **Teach** directly with the next valid school highlighted (no accidental mutation on click), or use in the air to open **Field notes**. Features a centered 288×190 nine-sliced parchment screen (`panel.png`), automatic compact layout, high-contrast and reduced-motion accessibility modes, full keyboard navigation (Tab/Shift+Tab/Arrows/Enter/Escape), server-authoritative single-use before/after confirmation previews, and bounded packets (16 KiB S2C, 512 B C2S, 8 reads / 2 mutations per 20 ticks).
+- **Field Wrap (`magicnpcs:field_wrap`) & Practical Field Care.** New stack-64 consumable supply crafted shapelessly from `#minecraft:wool` + `minecraft:string` → 4 wraps (available even without Iron's Spellbooks). Hand 1–6 wraps through the Tome to helpers equipped with practical lessons; helpers check on a staggered 20-tick cadence, play a 10-tick bandaging tell, spend 1 wrap at effect entry (refunding on canceled vanilla heal events), apply a 200-tick shared recipient care cooldown, and mark the lesson demonstrated on first success.
+- **Eight Data-Driven Field Lessons (`data/<ns>/field_lessons/*.json`).**
+  - Practical (known by all players from the start, Iron's-free): **First aid** (`dress_wounds`), **Stop, drop and roll** (`put_out_flames`).
+  - Magical (Iron's-backed, learned via mentorship, Watch observation within 16 blocks, or independent study at a lectern/enchanting table for 1 book + 1 lapis): **Save a little mana** (`second_wind`), **Brace for a blow** (`bark_guard`), **Lend a hand** (`helping_hand`), **Wait for an opening** (`clear_shot`), **Light the way** (`mark_threat`), **Cover the retreat** (`cold_retreat`).
+- **Dedicated MCA Reborn 7.7.5+1.20.1 Integration & Six Curated Resident Roles (`data/<ns>/resident_roles/*.json`).**
+  - Six built-in MCA profiles (`healer`, `herbalist`, `scholar`, `smith`, `warden`, `sentry`) using stable UUID+role eligibility draws (`min(role.chance, schools.villagers.casterChance)`), resident-only triggers (`wounded_self` @ 45%, `injured_recently` @ 70%), and defender 100-tick shared offensive recovery.
+  - Strictly verifies adult `VillagerEntityMCA` (`mca:male_villager` / `mca:female_villager`, `AgeState.ADULT`), excludes special professions (`outlaw`, `mercenary`, `adventurer`, `cultist`), respects chores/sleep/trade/dialogue/panic/STAY/FOLLOW/peaceful personality, reads MCA guard brain `MemoryModuleType.ATTACK_TARGET` + `GuardEnemiesSensor.isGuardEnemy`, and never installs movement or generic retaliation goals on MCA villagers.
+  - Trust & village infrastructure: read-only heart checks (`F` from MCA config, `ceil(F/2)` for magical instruction, `F` for edits and all guard edits, mood ≥ −10), live non-deceased `FamilyTree` immediate-family checks, village building bonuses (Library −20t learn time, Armory adds `clear_shot` to smiths, Infirmary +1 HP practical heal & +10% cleric Blessing threshold for co-residents), and bounded social reciprocity (+2 hearts once per new magical subject under 24,000t pair & 2-global caps; +1 mood once per 24,000t on verified neighbor rescue).
+  - Virtual & opt-in loadout traits for `conditions.npc_traits`: `magicnpcs:resident/adult`, `magicnpcs:role/{guard,archer,civilian}`, `magicnpcs:home/{library,infirmary,armory}`, `magicnpcs:trait/{athletic,left_handed,tough}`.
+- **Optional Runecraft Ecosystem Companion Bridges.** Isolated, probe-validated bridges with fail-closed safety quarantine:
+  - **MCA: Mob Compatibility (0.4.3):** Proxy veto and surrender truce protection (`MobCompatibilityAPI`).
+  - **MCA: Crime (1.0.1):** Server-thread custody and restraint suspension for actors, recipients, and initiators (`McaCrimeApi`).
+  - **MCA: Kingdoms (0.6.0):** Settlement military-site authority check (`canManageMilitarySites()`) layered with MCA trust for editing guards inside governed settlements (`KingdomsAuthorityApi`).
+  - **MCA: Activities (0.1.0+):** Registers `ExternalScheduleProvider` reporting `message.magicnpcs.busy.training` during active instruction or field care (`McaActivitiesApi`).
+  - **MCA: Conversations (2.1.0, client-only):** Registers `CinematicGuiExtensionSpi` adding "What could you teach me?" in 1-to-1 dialogue when holding the School Tome, returning a read-only server summary (`TeacherHintPacket`).
+- **Six Field Advancements & Conditional Recipe Unlocks.** `magicnpcs:field/{root,supply,learn,teach,rescue,defend}` (`learn` and `defend` wrapped in Forge `ConditionalAdvancement` for `irons_spellbooks`), plus conditional recipe discovery unlocks for both School Tome recipes and `field_wrap`.
+- **Unconditional `/magicnpcs training` Command Tree.** `/magicnpcs training inspect <targets>`, `validate`, `stats`, and `unlock <target>` — fully functional even without Iron's Spellbooks.
+- **Durable Overworld Persistence (`magicnpcs_field` SavedData, schema 1).** Persists player learned/dormant lessons, Accept Help opt-in, social caps, actor stable sampling seeds, suspended AUTO decisions, equipped lessons, wrap uses, edit locks, and actor mana/cooldown deadlines on the monotonic Overworld game clock, with future-schema read-only safety, corrupt-record quarantine, and batched 64-record compaction every 1,200 ticks.
+- **Original 16×16 & 64×64 Artwork and Complete Localization.** Original textures for `school_tome`, `field_wrap`, nine-sliced parchment `panel.png`, all 8 lesson glyphs, and 6 Tome UI icons, plus 100% `en_us.json` coverage for every config key across server, common, and client specs (verified by `LocalizationCoverageTest`).
+
+### Changed
+
+- **Unified 6-Phase Casting Coordinator (`CastCoordinator`) & Reviewed Recipient Policy (`RecipientPolicy`).** All AI, detached script, Easy NPC, and CustomNPCs casts share one validation, lease reservation, focus/range/LOS/corridor clearance, native `TargetEntityCastData` identity verification, and cooldown-before-`Started` commit path. Explicitly classifies all 18 Iron's support spell IDs (`NATIVE_SELF`, `ALLY_ENTITY`, `SELF_OR_EXPLICIT_ALLY`, `ALLY_AREA_FIELD`, `SELF_AREA_FIELD`, `HAZARD_EXCLUDED`).
+- **Deterministic Stable Assignment (`StableSampler`, `AssignmentPlan`, `OwnedChanges`).** Replaces `mob.getRandom()` in school generation with a private persisted actor seed; performs transactional preflight-first install/unwind; checks true semantic plan equality so unchanged reloads are genuine no-ops preserving live sessions, goals, mana, and cooldowns; tracks exact owned goal, retaliation (`OwnedSelfDefenseGoal`), attribute base, and path instances.
+- **Villager Recruits Refinement.** Live `AbstractRecruitEntity#getOwner()` verification (offline/absent owners denied immediately), passive state 3 restricted strictly to self-rescue only, `allow_training: true` on all four bundled recruit loadouts, and automatic rank-promotion re-evaluation.
+- **Configuration & Defaults.**
+  - Fresh `config/magicnpcs-common.toml` defaults `compat.mca = true` (preserving existing `false` as a hard opt-out; deprecated server `compat.mca = true` cannot override common `false`), adds `mca.allowUnscopedLoadouts = false`, and adds `[integration]` toggles (`conversations`, `mobCompatibility`, `crime`, `kingdoms`, `activities`).
+  - `magicnpcs-server.toml` adds `[field]`, `[mca]`, and `[performance]` (`discoverPerTick`, `aidScansPerTick`).
+  - New `magicnpcs-client.toml` adds `[presentation]` (`compact`, `highContrast`, `reducedMotion`, `showHints`, `volume`).
+- **Server-Scoped Runtime Indexing (`ServerContext`).** Replaces static pending maps with per-server dimension-indexed loaded mob buckets, coalesced urgent/routine queues, staggered 100-tick UUID-hash discovery, bounded aid scan budgets (16/tick, 65 local candidates, top-16 ranking), and clean world-switch teardown for Easy NPC, CustomNPCs, detached casts, and field services.
+
+### Fixed
+
+- Fixed empty-candidate fallback bypassing hard `disabledEntityTypes` and `[compat]` toggles in `LoadoutManager.resolve` (A01).
+- Fixed non-transactional manual school assignment leaving partial NBT/tag mutations on rejected schools (A02).
+- Fixed non-deterministic school rerolls on every reconcile (A03) and broad `HurtByTargetGoal` deletion / unconditional navigation stops (A04, A05).
+- Fixed hostile targets leaking into self/ally support casts and unverified native raycast bindings (A06), AI vs detached focus/range/clearance parity gaps (A07), foreign `AdditionalCastData` clobbering and inconsistent cooldown-vs-`Started` ordering (A08).
+- Fixed Easy NPC / CustomNPCs bridge lifecycle leaks across integrated-world switches and cleared pending reconciliation queues on server stop and level unload (A09).
+- Fixed mana/cooldown loss on unload or school swap (A10), delayed career/rank/contextual condition detection (A11), MCA guard brain target blindness (A12), Recruit owner/passive edge cases (A13), client/server Tome interaction races and fake-player exploits (A14), 56 missing config translation keys in `en_us.json` (A15), unverified profile version pins (A16), oversized/unbounded packet/catalog loading (A17), stale tracking of `.pyc` build artifacts (A19), and read-only `getPersistentData()` NBT allocation on untouched entities (A20).
+
 ## [0.9.1] — Casting correctness and validation
 
 A correctness patch. Every casting entry point — the AI goal, the detached driver, the CustomNPCs script API and the Easy NPC `magicnpcs:cast` action — now passes the same mandatory validation before anything is written, a spell has one identity rather than one per spelling, a failing spell can no longer leave a caster stuck mid-channel, and a deliberately enormous cooldown can no longer wrap into the shortest one allowed. No new gameplay features, no config migration, no save-data change. This release closes a scoped set of findings from `docs/MAGIC_NPCS_AUDIT_AND_ROADMAP.md`; see **Known limitations** for what it does not close.

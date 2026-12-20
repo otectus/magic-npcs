@@ -264,7 +264,7 @@ professions, use that mod's profession id (e.g. `morevillagers:fisherman`).
 
 ### Spell role: `attack` vs `support` (optional)
 
-Each spell entry may declare a `role` field: `"attack"` (offensive, targets enemies) or `"support"` (self-cast heal/buff, used out of combat and in between fights). If omitted, the spell defaults to `attack`. SUPPORT spells are only cast when the mob is not in active combat, or when hurt and a matching condition permits it. Most self-heal and buff spells should use `"role": "support"`. Note that `haste` raycasts for a healable ally and, when the raycast finds no healable entity, it casts on the caster itself, making it safe for SUPPORT use despite its targeting behavior.
+Each spell entry may declare a `role` field: `"attack"` (offensive, targets enemies) or `"support"` (self-cast heal/buff). If omitted, the spell defaults to `attack`. `SUPPORT` spells fire both **in combat** and **out of combat** (when `balance.supportOutOfCombat = true`), provided the caster's health fraction is below `balance.supportHealthThreshold` (default `0.5`) or an attached reactive `condition` is satisfied (out-of-combat conditions without a self-health gate still require the caster to be hurt so idle NPCs do not loop self-buffs forever). See [Casting and combat mechanics](../CASTING_AND_COMBAT.md#attack-vs-support-spells-out-of-combat-healing). Note that `haste` raycasts for a healable ally and, when the raycast finds no healable entity, casts on the caster itself, making it safe for `SUPPORT` use despite its targeting behavior.
 
 ### Per-spell pacing & aim (optional)
 
@@ -306,7 +306,7 @@ For CONTINUOUS spells, this also changes channel length.
 Neither field changes the lifetime of an effect spawned after casting.
 ```
 
-**Gravity Fissure example** (`irons_spellbooks:gravity_fissure`, a LONG spell with 15-tick native cast in Iron's 3.16.3):
+**Gravity Fissure example** (`irons_spellbooks:gravity_fissure`, a LONG spell with 15-tick native cast in Iron's 3.16.4):
 
 With the multiplier form — cuts the cast time in half:
 ```json
@@ -329,7 +329,7 @@ Or the absolute form — exactly 6 ticks:
 }
 ```
 
-**Current releases before 0.9.0 have no native cast-duration syntax.** `"windup": 0` only removes Magic NPCs' own pre-cast delay; it cannot shorten Iron's native cast time. The two phases are distinct: windup → Iron's cast/channel → effect.
+**Releases before 0.9.0 had no native cast-duration syntax.** `"windup": 0` only removes Magic NPCs' own pre-cast delay; it cannot shorten Iron's native cast time. The two phases are distinct: windup → Iron's cast/channel → effect.
 
 **Ignored for INSTANT/NONE spells:** If either field is set on a spell whose cast type is INSTANT or NONE (like `magic_missile`), both fields are ignored at runtime. Run `/magicnpcs validate` to see the `CAST_TIME_IGNORED` warning.
 

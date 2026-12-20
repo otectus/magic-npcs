@@ -3,8 +3,13 @@ package com.otectus.magicnpcs.compat.recruits;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import com.talhanation.recruits.entities.AbstractRecruitEntity;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Villager Recruits adapter. Scales mana by recruit rank ({@code getXpLevel()})
@@ -39,6 +44,33 @@ public final class RecruitsAdapter implements NpcAdapter {
     @Override
     public boolean appliesTo(Mob mob) {
         return mob instanceof AbstractRecruitEntity;
+    }
+
+    @Override
+    public Optional<ResourceLocation> frameworkId() {
+        return Optional.of(new ResourceLocation("recruits", "recruit"));
+    }
+
+    /**
+     * Positive live owner proof (§5 R01, §9 R13): uses {@code AbstractRecruitEntity#getOwner()} so
+     * an absent, offline, or cleared owner returns empty immediately.
+     */
+    @Override
+    public Optional<UUID> ownerId(Mob mob) {
+        LivingEntity liveOwner = ((AbstractRecruitEntity) mob).getOwner();
+        return Optional.ofNullable(liveOwner).map(Entity::getUUID);
+    }
+
+    @Override
+    public boolean isHoldingPosition(Mob mob) {
+        AbstractRecruitEntity recruit = (AbstractRecruitEntity) mob;
+        return recruit.getShouldHoldPos() || recruit.isInFormation || recruit.holdFormation;
+    }
+
+    /** Passive state 3 allows self rescue only — never offense or ally excursions (§9 R13). */
+    @Override
+    public boolean isPassiveSelfRescueOnly(Mob mob) {
+        return ((AbstractRecruitEntity) mob).getState() == STATE_PASSIVE;
     }
 
     @Override

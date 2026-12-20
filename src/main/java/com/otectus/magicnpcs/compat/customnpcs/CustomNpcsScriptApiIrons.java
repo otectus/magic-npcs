@@ -266,15 +266,17 @@ public final class CustomNpcsScriptApiIrons implements CustomNpcsScriptApi {
     private static ResultCode scriptCode(CastRequestValidator.Problem problem) {
         return switch (problem) {
             case NONE -> ResultCode.OK;
-            case SPELL_UNKNOWN, SPELL_BLACKLISTED, NOT_CASTABLE_BY_MOB -> ResultCode.SPELL_NOT_ALLOWED;
+            case SPELL_UNKNOWN, SPELL_BLACKLISTED, NOT_CASTABLE_BY_MOB,
+                    RECIPIENT_INCOMPATIBLE -> ResultCode.SPELL_NOT_ALLOWED;
             case NOT_SERVER_SIDE -> ResultCode.NOT_SERVER;
             case CASTER_UNAVAILABLE -> ResultCode.ENTITY_GONE;
             case FRAMEWORK_UNSUPPORTED, FRAMEWORK_UNAVAILABLE, FRAMEWORK_DISABLED ->
                     ResultCode.UNSUPPORTED_NPC_BUILD;
-            case CASTER_BUSY, ACTIVITY_REFUSED -> ResultCode.NOT_CASTER;
-            case NEEDS_TARGET, TARGET_INVALID, TARGET_IS_CASTER, TARGET_NOT_VISIBLE -> ResultCode.NO_TARGET;
+            case CASTER_BUSY, ACTIVITY_REFUSED, MASTER_DISABLED, FOCUS_MISSING -> ResultCode.NOT_CASTER;
+            case NEEDS_TARGET, TARGET_INVALID, TARGET_IS_CASTER, TARGET_NOT_VISIBLE,
+                    OUT_OF_RANGE, LANE_BLOCKED -> ResultCode.NO_TARGET;
             case TARGET_PROTECTED -> ResultCode.FRIENDLY_TARGET;
-            case ON_COOLDOWN -> ResultCode.ON_COOLDOWN;
+            case ON_COOLDOWN, COOLDOWN_SATURATED -> ResultCode.ON_COOLDOWN;
             case INSUFFICIENT_MANA -> ResultCode.NO_MANA;
         };
     }

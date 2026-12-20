@@ -151,8 +151,10 @@ public final class CasterDiagnostics {
         if (goal == null) {
             return;
         }
-        if (goal.isStale()) {
-            out.warn("staleness: this goal was built for catalog generation " + goal.builtForGeneration()
+        boolean stale = state != null ? state.catalogGeneration() != generation : goal.isStale();
+        if (stale) {
+            int seenGen = state != null ? state.catalogGeneration() : goal.builtForGeneration();
+            out.warn("staleness: this caster was reconciled for catalog generation " + seenGen
                     + " but the current one is " + generation + " [STALE_GENERATION]. It predates the last "
                     + "/reload — run /magicnpcs reconcile <targets>.");
         } else {

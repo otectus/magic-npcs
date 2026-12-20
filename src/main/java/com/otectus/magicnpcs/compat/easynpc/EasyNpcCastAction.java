@@ -54,12 +54,6 @@ public final class EasyNpcCastAction implements CustomActionExecutor {
                 || !MagicNpcsConfig.EASYNPC_INTEGRATION_ENABLED.get()) {
             return;
         }
-        // The adapter's state gates still apply. A paused NPC, or one the operator has switched off,
-        // must not be castable by script either — a scripted route that ignores the rules the AI
-        // route obeys is how "I disabled this and it still happened" bug reports are made.
-        if (!NpcAdapters.resolve(mob).canCastNow(mob)) {
-            return;
-        }
         if (arguments == null || arguments.isEmpty()) {
             warn("missing spell id — expected 'magicnpcs:cast <spell_id> [level] [self|target]'", mob);
             return;
@@ -72,6 +66,11 @@ public final class EasyNpcCastAction implements CustomActionExecutor {
         }
         int level = parseLevel(arguments, mob);
         Aim aim = parseAim(arguments);
+        // Check support vs attack adapter gate consistently with AI (A07).
+        var adapter = NpcAdapters.resolve(mob);
+        if (aim == Aim.SELF ? !adapter.canSupportCastNow(mob) : !adapter.canCastNow(mob)) {
+            return;
+        }
         LivingEntity target = aim == Aim.SELF ? null : resolveTarget(mob, serverPlayer);
         if (aim == Aim.TARGET && target == null) {
             // An action that asked for a cast AT something, with nothing to cast at, is refused and

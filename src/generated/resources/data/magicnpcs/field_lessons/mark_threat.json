@@ -1,0 +1,15 @@
+{
+  "action": "mark_threat",
+  "cooldown": 240,
+  "description": "lesson.magicnpcs.mark_threat.description",
+  "enabled": true,
+  "format": 1,
+  "icon": "magicnpcs:textures/gui/lessons/mark_threat.png",
+  "min_range": 5.0,
+  "range": 18.0,
+  "safety_radius": 1.5,
+  "spell": "irons_spellbooks:guiding_bolt",
+  "starting": false,
+  "title": "lesson.magicnpcs.mark_threat.title",
+  "windup": 12
+}

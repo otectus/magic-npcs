@@ -1,10 +1,30 @@
 # Magic NPCs
 
-**Give your NPCs real spells.** Magic NPCs makes mobs cast spells from *Iron's Spells 'n
-Spellbooks* — driven by datapacks and config, so **any** mob can become a spellcaster. It has
-first-class, purpose-built support for **Villager Recruits** and **Easy NPC**, a per-NPC
-**magic-school** system, and a diagnostic command that tells you exactly why a mob is or isn't
-casting.
+**Field lessons, village magic, and real spells for your NPCs.** Magic NPCs 0.9.2 introduces a
+complete survival training loop with the overhauled **School Tome**, craftable **Field Wraps**,
+eight tactical **field lessons**, dedicated **MCA Reborn 7.7.5+1.20.1** village magic and
+mentorship, and first-class support for **Villager Recruits**, **Easy NPC**, and **CustomNPCs**.
+Every dependency is optional — practical first-aid and fire-extinguishing helpers work even without
+*Iron's Spells 'n Spellbooks* installed.
+
+### New in 0.9.2 — Field lessons and village magic
+
+- **Overhauled School Tome UI:** Right-click an NPC to **Inspect**, sneak-right-click to jump to
+  **Teach** with a safe before/after confirmation preview, or use in the air for **Field notes**
+  (known lessons, lectern/enchanting-table study, and **Accept help** opt-in). Includes compact,
+  high-contrast, and reduced-motion accessibility options and full keyboard navigation.
+- **Eight Field Lessons & Field Wraps:** Teach helpers practical care (**First aid**, **Stop, drop
+  and roll**) supplied with wool-and-string **Field Wraps**, or learn and pass on six Iron's
+  tactical lessons (**Save a little mana**, **Brace for a blow**, **Lend a hand**, **Wait for an
+  opening**, **Light the way**, **Cover the retreat**) via mentorship, watching casts, or study.
+- **Dedicated MCA Reborn 7.7.5+1.20.1 Support:** Six curated village profiles (Healer, Herbalist,
+  Scholar, Smith, Warden, Sentry), adult/profession/chore/dialogue/peaceful awareness, trust &
+  live family checks, Library/Armory/Infirmary village building bonuses, and optional safety &
+  UX bridges for **MCA: Mob Compatibility**, **Crime**, **Kingdoms**, **Activities**, and
+  **Conversations**.
+- **Hardened Casting & Persistence:** Unified casting coordinator with verified ally/self recipient
+  binding across all 18 Iron's support spells, stable per-actor spell sampling, durable Overworld
+  mana/cooldown/knowledge storage (`magicnpcs_field`), and `/magicnpcs training` diagnostics.
 
 No add-on mods, no tags, no code. One small JSON file is the entire opt-in.
 

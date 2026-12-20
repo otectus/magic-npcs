@@ -62,7 +62,8 @@ public final class EasyNpcSpellObjective implements ObjectiveGoalFactory {
             return null;
         }
         Mob mob = easyNPC.getMob();
-        if (mob == null) {
+        if (mob == null || !MagicNpcsConfig.easyNpcUseObjective()) {
+            // easynpc.useObjective is per world, so it is read here rather than at registration.
             return null;
         }
         BUILDING.set(Boolean.TRUE);
@@ -83,7 +84,7 @@ public final class EasyNpcSpellObjective implements ObjectiveGoalFactory {
     public boolean isCompatible(EasyNPC<?> easyNPC) {
         return easyNPC != null
                 && easyNPC.getMob() != null
-                && MagicNpcsConfig.ENABLE_SPELLCASTING.get();
+                && MagicNpcsConfig.spellcastingEnabled();
     }
 
     @Override

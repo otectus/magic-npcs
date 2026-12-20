@@ -1,0 +1,13 @@
+{
+  "action": "dress_wounds",
+  "amount": 4,
+  "cooldown": 600,
+  "description": "lesson.magicnpcs.dress_wounds.description",
+  "enabled": true,
+  "format": 1,
+  "icon": "magicnpcs:textures/gui/lessons/dress_wounds.png",
+  "range": 4.0,
+  "starting": true,
+  "threshold": 0.5,
+  "title": "lesson.magicnpcs.dress_wounds.title"
+}

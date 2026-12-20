@@ -29,9 +29,6 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import net.minecraftforge.registries.ForgeRegistries;
-import noppes.npcs.api.NpcAPI;
-import noppes.npcs.api.entity.ICustomNpc;
-import noppes.npcs.api.entity.data.IData;
 
 import java.util.Map;
 
@@ -101,13 +98,7 @@ public final class CustomNpcsCompatGameTests {
 
         // Changing an AI mode is how an author triggers a rebuild, and it is the same code path
         // CustomNPCs runs on its own cadence.
-        helper.runAtTickTime(10, () -> {
-            ICustomNpc<?> wrapper = wrapperOf(npc);
-            if (wrapper != null) {
-                wrapper.getAi().setMovingType(1);
-                wrapper.getAi().setRetaliateType(0);
-            }
-        });
+        helper.runAtTickTime(10, () -> NpcApi.triggerAiRebuild(npc));
 
         helper.runAtTickTime(30, () -> assertExactlyOneSpellGoal(helper, npc));
         for (int tick = 40; tick <= 200; tick += 10) {
@@ -229,9 +220,53 @@ public final class CustomNpcsCompatGameTests {
         return mob;
     }
 
-    private static ICustomNpc<?> wrapperOf(Mob mob) {
-        return NpcAPI.IsAvailable() && NpcAPI.Instance().getIEntity(mob) instanceof ICustomNpc<?> npc
-                ? npc : null;
+    /**
+     * Every call that names a CustomNPCs type, kept out of the holder's own method table.
+     *
+     * <p>Forge registers GameTests by calling {@code getDeclaredMethods()} on every holder class, which
+     * resolves the parameter and return types of every method in it - private helpers and the
+     * synthetic methods behind lambdas included. Through 0.9.1 this holder had a helper returning
+     * {@code ICustomNpc} and a lambda capturing an {@code IData}, so a GameTest server without
+     * CustomNPCs died during registration with {@code NoClassDefFoundError} before a single test ran:
+     * the "Iron's-free smoke run" the harness promised had not been runnable since 0.8.0. A nested
+     * class is a separate class file, loaded only when one of these is actually called, and that only
+     * happens after {@link PositiveProfile#require} has confirmed CustomNPCs is present.
+     */
+    private static final class NpcApi {
+        private NpcApi() {}
+
+        /** @return true when {@code mob} is a CustomNPC the scripting API can see. */
+        static boolean isCustomNpc(Mob mob) {
+            return mob != null && noppes.npcs.api.NpcAPI.IsAvailable()
+                    && noppes.npcs.api.NpcAPI.Instance().getIEntity(mob)
+                    instanceof noppes.npcs.api.entity.ICustomNpc<?>;
+        }
+
+        private static noppes.npcs.api.entity.ICustomNpc<?> wrapper(Mob mob) {
+            return noppes.npcs.api.NpcAPI.Instance().getIEntity(mob)
+                    instanceof noppes.npcs.api.entity.ICustomNpc<?> npc ? npc : null;
+        }
+
+        /** Change the NPC's AI modes - how an author triggers the rebuild CustomNPCs also runs on a timer. */
+        static void triggerAiRebuild(Mob mob) {
+            noppes.npcs.api.entity.ICustomNpc<?> npc = isCustomNpc(mob) ? wrapper(mob) : null;
+            if (npc != null) {
+                npc.getAi().setMovingType(1);
+                npc.getAi().setRetaliateType(0);
+            }
+        }
+
+        static void putStored(Mob mob, String key, Object value) {
+            wrapper(mob).getStoreddata().put(key, value);
+        }
+
+        static boolean hasStored(Mob mob, String key) {
+            return wrapper(mob).getStoreddata().has(key);
+        }
+
+        static Object getStored(Mob mob, String key) {
+            return wrapper(mob).getStoreddata().get(key);
+        }
     }
 
     private static void assertExactlyOneSpellGoal(GameTestHelper helper, Mob mob) {
@@ -424,24 +459,22 @@ public final class CustomNpcsCompatGameTests {
             return;
         }
         Mob npc = spawnNpc(helper, "aMailboxRequestIsAnsweredAndConsumed");
-        ICustomNpc<?> wrapper = npc == null ? null : wrapperOf(npc);
-        if (wrapper == null) {
+        if (npc == null || !NpcApi.isCustomNpc(npc)) {
             helper.succeed();
             return;
         }
-        IData stored = wrapper.getStoreddata();
-        stored.put(CustomNpcsMailboxCodec.KEY_SEQ, 42);
-        stored.put(CustomNpcsMailboxCodec.KEY_OP, "getSchool");
+        NpcApi.putStored(npc, CustomNpcsMailboxCodec.KEY_SEQ, 42);
+        NpcApi.putStored(npc, CustomNpcsMailboxCodec.KEY_OP, "getSchool");
 
         helper.runAtTickTime(60, () -> {
-            helper.assertFalse(stored.has(CustomNpcsMailboxCodec.KEY_OP),
+            helper.assertFalse(NpcApi.hasStored(npc, CustomNpcsMailboxCodec.KEY_OP),
                     "the request keys must be removed before the operation runs, or a failing request "
                             + "is retried forever");
-            helper.assertFalse(stored.has(CustomNpcsMailboxCodec.KEY_SEQ),
+            helper.assertFalse(NpcApi.hasStored(npc, CustomNpcsMailboxCodec.KEY_SEQ),
                     "every request key goes, not just the op");
-            helper.assertTrue(stored.has(CustomNpcsMailboxCodec.RESULT_CODE),
+            helper.assertTrue(NpcApi.hasStored(npc, CustomNpcsMailboxCodec.RESULT_CODE),
                     "the answer must be written back where the script can read it");
-            Object seq = stored.get(CustomNpcsMailboxCodec.RESULT_SEQ);
+            Object seq = NpcApi.getStored(npc, CustomNpcsMailboxCodec.RESULT_SEQ);
             helper.assertTrue(seq instanceof Number number && number.intValue() == 42,
                     "the sequence number must be echoed so a script can tell its own answer from a "
                             + "stale one, got " + seq);

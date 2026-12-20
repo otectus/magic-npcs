@@ -279,6 +279,69 @@ public final class IronsBridge {
         return MagicData.getPlayerMagicData(caster).getMana();
     }
 
+    /** @return true if {@code entity} is a native Iron's Spellbooks {@code IMagicEntity} caster. */
+    public static boolean isNativeMagicEntity(net.minecraft.world.entity.Entity entity) {
+        return entity instanceof io.redspace.ironsspellbooks.api.entity.IMagicEntity;
+    }
+
+    /**
+     * Snapshot a managed mob's current live Iron's mana into {@link com.otectus.magicnpcs.core.persistence.FieldRecords}
+     * so unloading/restarting cannot reset mana scarcity (R08 / A10). Never snapshots native Iron's casters.
+     */
+    public static void snapshotEconomy(net.minecraft.world.entity.Mob caster) {
+        if (caster == null || isNativeMagicEntity(caster)
+                || !(caster.level() instanceof net.minecraft.server.level.ServerLevel sl)) {
+            return;
+        }
+        com.otectus.magicnpcs.core.persistence.FieldRecords records =
+                com.otectus.magicnpcs.core.persistence.FieldRecords.get(sl);
+        if (records == null || records.isReadOnly()) {
+            return;
+        }
+        com.otectus.magicnpcs.core.persistence.FieldRecords.EconomyRecord econ =
+                records.peekEconomy(caster.getUUID());
+        if (econ == null) {
+            return;
+        }
+        float current = MagicData.getPlayerMagicData(caster).getMana();
+        if (Float.isFinite(current)) {
+            econ.setLastManagedMana(Math.max(0.0D, current));
+            records.markModified();
+        }
+    }
+
+    /**
+     * First-activation mana setup that respects durable {@link com.otectus.magicnpcs.core.persistence.FieldRecords}
+     * snapshots (R08 / A10): if this actor already has a persisted mana snapshot, rehydrate and clamp it
+     * to {@code maxMana} (no free refill on reload/unload!); only on true first-ever activation fill to max.
+     */
+    public static void initOrRehydrateMana(net.minecraft.world.entity.Mob caster, double maxMana) {
+        if (caster == null || isNativeMagicEntity(caster)) {
+            return;
+        }
+        double ceiling = Math.max(0.0D, Double.isFinite(maxMana) ? maxMana : 0.0D);
+        if (caster.level() instanceof net.minecraft.server.level.ServerLevel sl) {
+            com.otectus.magicnpcs.core.persistence.FieldRecords records =
+                    com.otectus.magicnpcs.core.persistence.FieldRecords.get(sl);
+            if (records != null) {
+                com.otectus.magicnpcs.core.persistence.FieldRecords.EconomyRecord econ =
+                        records.getOrCreateEconomy(caster.getUUID());
+                if (econ.initialized() && econ.lastManagedMana() >= 0.0D) {
+                    double restored = Math.min(ceiling, econ.lastManagedMana());
+                    MagicData.getPlayerMagicData(caster).setMana((float) restored);
+                    econ.setLastManagedMana(restored);
+                    records.markModified();
+                    return;
+                }
+                MagicData.getPlayerMagicData(caster).setMana((float) ceiling);
+                econ.markInitialized(ceiling);
+                records.markModified();
+                return;
+            }
+        }
+        MagicData.getPlayerMagicData(caster).setMana((float) ceiling);
+    }
+
     /** Fill the mob's mana to its max (called on spawn/join). */
     public static void initMana(LivingEntity caster) {
         AttributeInstance max = caster.getAttribute(AttributeRegistry.MAX_MANA.get());

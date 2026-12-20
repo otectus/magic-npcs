@@ -2,10 +2,18 @@
 
 **Minecraft 1.20.1 · Forge · `modid: magicnpcs`**
 
-Magic NPCs lets NPC mobs cast spells from **Iron's Spells 'n Spellbooks**. It is a
-mod-agnostic, **datapack-driven** casting framework that works on any mob, with
-first-class support for **Villager Recruits**. It soft-depends on both Iron's and
-Recruits and loads cleanly if either is absent.
+Magic NPCs brings **field lessons**, **village magic**, and **datapack-driven spellcasting** to
+Minecraft 1.20.1 Forge. Use the craftable **School Tome** and **Field Wraps** to inspect allies,
+teach eight tactical field lessons, and configure **Iron's Spells 'n Spellbooks** magic across
+**MCA Reborn** residents, **Villager Recruits**, **Easy NPC**, **CustomNPCs**, and any modded mob.
+Every dependency is optional — practical field care and the School Tome work even without Iron's.
+
+## Documentation
+
+Browse the full documentation starting at the [documentation hub](docs/README.md) or [Getting Started](docs/GETTING_STARTED.md):
+
+- **Players:** [Getting Started](docs/GETTING_STARTED.md) · [Field Lessons & Village Magic](docs/FIELD_LESSONS_AND_VILLAGE_MAGIC.md) · [Casting & Combat](docs/CASTING_AND_COMBAT.md) · [School Tome & Recipes](docs/SCHOOL_TOME_AND_RECIPES.md) · [Magic Schools](docs/schools.md) · [Mob-Friendly Spells](docs/mob-friendly-spells.md) · [FAQ](docs/FAQ.md)
+- **Server owners & pack makers:** [Commands](docs/COMMANDS.md) · [Configuration](docs/CONFIGURATION.md) · [Compatibility](docs/COMPATIBILITY.md) · [Pack Authors](docs/PACK_AUTHORS.md) · [Loadout Examples](docs/loadouts/README.md) · [Iron's Add-ons](docs/compat/irons-addons.md) · [Iron's Spell IDs](docs/irons_spell_ids.md)
 
 ## How it works
 
@@ -51,19 +59,20 @@ Recruits **rank up into stronger casters**: a recruit's XP level raises its mana
 built-in goal with Iron's `WizardAttackGoal` and handed it a bare list of spells, discarding every
 per-entry setting in your loadout — level, weight, ranges, safety radius, cast chance, cooldown,
 wind-up, reactive conditions — so one config toggle silently changed what a datapack *meant*. See
-[ADR 0009](docs/decisions/0009-caster-movement-and-rank-scaling.md) for why it is not coming back,
-and what replaced it.
+[Casting & Combat](docs/CASTING_AND_COMBAT.md#native-attack-ai-and-caster-movement) for what replaced it.
 
 ## Dependencies
 
 | Mod | Required? | Version (1.20.1) |
 |-----|-----------|------------------|
 | Forge | yes | **47.4.0+** (required by Iron's 3.15.x) |
-| Iron's Spells 'n Spellbooks | for any casting | `1.20.1-3.15.x` – `1.20.1-3.16.x` |
+| Iron's Spells 'n Spellbooks | optional (for spellcasting) | `1.20.1-3.15.0` – `1.20.1-3.16.5` |
 | GeckoLib | (Iron's dep) | `4.8+` |
 | Curios API | (Iron's dep) | `5.4.7+` |
 | PlayerAnimator | (Iron's dep) | `1.0.2-rc1+` |
-| Villager Recruits | optional | `1.15.0+` (enables the recruit adapter) |
+| MCA Reborn | optional | `7.7.5+1.20.1` (village profiles, mentorship, family & buildings) |
+| Villager Recruits | optional | `1.15.0+` (live ownership, rank scaling, orders & tactical training) |
+| MCA Companions (`mcamobcompat`, `mcacrime`, `mcakingdoms`, `mcaactivities`, `mcaconversations`) | optional | Safety, custody, settlement authority, scheduling & dialogue hint bridges |
 | Easy NPC | optional | `7.11.0+` (soft dependency; enables the Easy NPC adapter) |
 | CustomNPCs | optional | `1.20.1.20260711` (soft dependency; enables the CustomNPCs adapter; other builds report `PRESENT_UNSUPPORTED` and disable integration) |
 
@@ -447,8 +456,8 @@ When several loadouts target the **same** effective key (`entity_type` + optiona
 are resolved at load time in this order:
 
 1. **Source tier** — a loadout from a **datapack** beats one shipped inside a **mod jar**, outright.
-   Your `guardvillagers:guard` JSON replaces the bundled one with no flag to discover. (0.6.0; see
-   [ADR 0003](docs/decisions/0003-loadout-source-tiering.md).)
+   Your `guardvillagers:guard` JSON replaces the bundled one with no flag to discover. See
+   [Loadout precedence](docs/PACK_AUTHORS.md#loadout-precedence-and-pooling).
 2. **`replace`** — among the survivors, if any sets `"replace": true`, only replace-marked loadouts
    remain. This is the datapack-vs-datapack arbiter.
 3. **Pool** — whatever is left pools.
@@ -536,7 +545,7 @@ Since 0.6.0 the casting goal declares **no** `GoalSelector` control flags, so it
 mob's built-in attack AI instead of fighting it for the LOOK lock. A witch throws potions **and**
 casts; a bow skeleton shoots **and** casts. (Before 0.6.0 a witch could never cast at all, and a
 skeleton cast *instead of* shooting — one root cause, two opposite symptoms; see
-[ADR 0002](docs/decisions/0002-casting-goal-injection.md).)
+[Casting & Combat](docs/CASTING_AND_COMBAT.md#native-attack-ai-and-caster-movement).)
 
 Set `"native_attack"` on a loadout to change that:
 
@@ -660,8 +669,8 @@ mob-cast capability (provenance column).
 - [`docs/irons_spell_ids.md`](docs/irons_spell_ids.md) — valid Iron's spell ids by school.
 - [`docs/mob-friendly-spells.md`](docs/mob-friendly-spells.md) — which spells work well on mobs,
   including the target-locked (`root`, `devour`, `wisp`) and forward-AoE (`stomp`) spells.
-- [`docs/decisions/`](docs/decisions/) — the architectural decision records, including why the
-  casting goal declares no control flags and why a datapack outranks jar data.
+- [`docs/README.md`](docs/README.md) — full documentation index covering getting started,
+  casting mechanics, School Tome crafting recipes, commands, configuration, and pack authoring.
 
 ### Aiming: how casters face their target
 
@@ -713,9 +722,9 @@ NPC is opt-in by default — it must have an explicit loadout, a School Tome ass
 silently gain spells on install. Disable the integration with `customnpcs.bridgeEnabled = false` (in
 `config/magicnpcs-common.toml`) to stop all CustomNPC casting and repair, or use `compat.customnpcs = false`
 to block datapack loadouts while keeping the adapter active. See
-[`docs/customnpcs-authoring.md`](docs/customnpcs-authoring.md) for loadout targeting with trait conditions
-(`npc_traits`), the trait namespace (`customnpcs:job/<job>`, `role/`, `faction/`, etc.), and the script bridge;
-[`docs/customnpcs-development.md`](docs/customnpcs-development.md) for bridge design and testing. Owner and
+[Compatibility — CustomNPCs](docs/COMPATIBILITY.md#customnpcs-gbport-unofficial-120120260711)
+for loadout targeting with trait conditions (`npc_traits`), the trait namespace
+(`customnpcs:job/<job>`, `role/`, `faction/`, etc.), and the script bridge. Owner and
 faction protection stay on even if the integration is disabled.
 
 Other NPC mods (**Guard Villagers, MCA Reborn, MineColonies, Human
@@ -767,8 +776,7 @@ are in [`docs/schools.md`](docs/schools.md).
 
 ## Configuration
 
-Magic NPCs has **two** config files (0.6.0; see
-[ADR 0004](docs/decisions/0004-config-split.md)):
+Magic NPCs has **two** config files (see [Configuration](docs/CONFIGURATION.md)):
 
 | File | Scope | Holds |
 |---|---|---|
@@ -842,9 +850,9 @@ in a large pack: leave all `[compat]` toggles off (the default), keep
 Produces `build/libs/magicnpcs-<version>.jar` (reobfuscated; ships no third-party
 classes). The shipped loadouts + the `spell_focuses` tag are generated (committed under
 `src/generated/resources`); after editing the data providers, regenerate them with
-`./gradlew runData`. For an in-dev runtime with Iron's + Recruits, see
-[`docs/dev-runtime.md`](docs/dev-runtime.md). The Recruits jar belongs in `libs/`
-(see that doc); it is compile-only and never bundled or committed.
+`./gradlew runData`. Check `gradle.properties` and `build.gradle` for pinned dev-runtime
+profiles; the Recruits and CustomNPCs compile-only jars belong in `libs/` and are never
+bundled or committed.
 
 **Dev profiles** are available under `-P`:
 - **`-PdevRuntime`** — full Iron's + Recruits + Easy NPC + CustomNPCs stack for casting GameTests. Requires fixture jars in `libs/`.

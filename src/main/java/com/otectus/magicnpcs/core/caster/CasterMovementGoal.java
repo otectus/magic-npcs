@@ -122,8 +122,24 @@ public class CasterMovementGoal extends Goal {
 
     @Override
     public void stop() {
-        mob.getNavigation().stop();
+        stopOwnedNavigationOnly();
         repathAt = 0;
+    }
+
+    /**
+     * R03: stop navigation ONLY when the mob's current path is the exact {@link net.minecraft.world.level.pathfinder.Path}
+     * instance this goal installed, so we never cancel another mod's or host AI's path.
+     */
+    private void stopOwnedNavigationOnly() {
+        ManagedCasterState state = ManagedCasterState.peek(mob);
+        if (state == null) {
+            return;
+        }
+        var ownedPath = state.owned().lastOwnedPath();
+        if (ownedPath != null && mob.getNavigation().getPath() == ownedPath) {
+            mob.getNavigation().stop();
+        }
+        state.owned().setLastOwnedPath(null);
     }
 
     @Override
@@ -134,10 +150,8 @@ public class CasterMovementGoal extends Goal {
         }
         ManagedCasterState state = ManagedCasterState.peek(mob);
         if (state != null && state.channelling()) {
-            // Hold position through a cast. The casting goal re-aims at the target every tick of a
-            // channel; walking at the same time throws that aim away, and a channelled spell that
-            // reads the caster's look angle (a breath, a ray, a cone) would spray.
-            mob.getNavigation().stop();
+            // Hold position through a cast without disrupting any foreign navigation path.
+            stopOwnedNavigationOnly();
             return;
         }
         if (mob.tickCount < repathAt) {
@@ -151,12 +165,15 @@ public class CasterMovementGoal extends Goal {
         }
         double distance = mob.distanceTo(target);
         if (distance >= band.min() && distance <= band.max()) {
-            mob.getNavigation().stop(); // already standing somewhere its spells work
+            stopOwnedNavigationOnly(); // already standing somewhere its spells work
             return;
         }
         Vec3 destination = destinationFor(target, distance, band);
         if (destination != null) {
-            mob.getNavigation().moveTo(destination.x, destination.y, destination.z, speedModifier);
+            if (mob.getNavigation().moveTo(destination.x, destination.y, destination.z, speedModifier)
+                    && state != null) {
+                state.owned().setLastOwnedPath(mob.getNavigation().getPath());
+            }
         }
     }
 

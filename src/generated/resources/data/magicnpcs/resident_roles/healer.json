@@ -1,0 +1,43 @@
+{
+  "chance": 0.5,
+  "enabled": true,
+  "format": 1,
+  "mana_regen": 3.0,
+  "max_mana": 90.0,
+  "priority": 0,
+  "professions": [
+    "minecraft:cleric"
+  ],
+  "role": "civilian",
+  "spells": [
+    {
+      "cooldown": 600,
+      "level": 1,
+      "recipient": "self",
+      "role": "support",
+      "self_threshold": 0.45,
+      "spell": "irons_spellbooks:heal",
+      "trigger": "wounded_self",
+      "weight": 2
+    },
+    {
+      "ally_radius": 8.0,
+      "cooldown": 600,
+      "level": 1,
+      "max_range": 8.0,
+      "min_range": 2.0,
+      "recipient": "ally",
+      "recipient_health_at_most": 0.5,
+      "role": "support",
+      "safety_radius": 0.5,
+      "spell": "irons_spellbooks:blessing_of_life",
+      "weight": 2,
+      "windup": 8
+    }
+  ],
+  "subjects": [
+    "magicnpcs:dress_wounds",
+    "magicnpcs:second_wind",
+    "magicnpcs:helping_hand"
+  ]
+}

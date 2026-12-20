@@ -1,0 +1,127 @@
+{
+  "project_slug": "magic-npcs",
+  "project_title": "Magic NPCs",
+  "mod_id": "magicnpcs",
+  "publish_to_site": true,
+  "versions": ["1.20.1"],
+  "loaders": ["Forge"],
+  "guides": [
+    {
+      "file": "GETTING_STARTED.md",
+      "slug": "magic-npcs-getting-started",
+      "title": "Magic NPCs: Getting Started",
+      "nav_title": "Getting Started",
+      "section": "players",
+      "order": 1,
+      "summary": "Install Magic NPCs with Iron's Spells and optional NPC mods, craft a School Tome, assign a magic school, and create your first caster loadout."
+    },
+    {
+      "file": "CASTING_AND_COMBAT.md",
+      "slug": "magic-npcs-casting-and-combat",
+      "title": "Magic NPCs: Casting & Combat Mechanics",
+      "nav_title": "Casting & Combat",
+      "section": "players",
+      "order": 2,
+      "summary": "How NPC casting works: precedence, real Iron's cast channels, mana and difficulty scaling, telegraphs, friendly-fire safety, and pure-caster movement."
+    },
+    {
+      "file": "SCHOOL_TOME_AND_RECIPES.md",
+      "slug": "magic-npcs-school-tome-and-recipes",
+      "title": "Magic NPCs: School Tome, Recipes & Spell Focuses",
+      "nav_title": "School Tome & Items",
+      "section": "players",
+      "order": 3,
+      "summary": "Crafting recipes for the School Tome, right-click and sneak-click school controls, spell focus item tags, starting gear, and held-item gates."
+    },
+    {
+      "file": "schools.md",
+      "slug": "magic-npcs-magic-schools",
+      "title": "Magic NPCs: Magic Schools",
+      "nav_title": "Magic Schools",
+      "section": "players",
+      "order": 4,
+      "summary": "Dynamic magic schools for Recruits, Villagers, Easy NPC, and CustomNPCs: spawn rolls, Tome and command overrides, and pool filter settings."
+    },
+    {
+      "file": "mob-friendly-spells.md",
+      "slug": "magic-npcs-mob-friendly-spells",
+      "title": "Magic NPCs: Mob-Friendly Spells",
+      "nav_title": "Mob-Friendly Spells",
+      "section": "players",
+      "order": 5,
+      "summary": "Which Iron's Spells work best for NPCs, SUPPORT versus ATTACK selection, target-locked and AoE guidance, and verified unsupported spells."
+    },
+    {
+      "file": "COMMANDS.md",
+      "slug": "magic-npcs-commands",
+      "title": "Magic NPCs: Commands",
+      "nav_title": "Commands",
+      "section": "pack-makers",
+      "order": 6,
+      "summary": "Complete reference for /magicnpcs commands: why diagnostics, loadout inspection, validate, reconcile, spell lookup, school control, and audits."
+    },
+    {
+      "file": "CONFIGURATION.md",
+      "slug": "magic-npcs-configuration",
+      "title": "Magic NPCs: Configuration",
+      "nav_title": "Configuration",
+      "section": "pack-makers",
+      "order": 7,
+      "summary": "Every option in magicnpcs-common.toml and magicnpcs-server.toml, defaultconfigs setup, reload timing, school pools, and mod compat toggles."
+    },
+    {
+      "file": "COMPATIBILITY.md",
+      "slug": "magic-npcs-compatibility",
+      "title": "Magic NPCs: Compatibility & NPC Mods",
+      "nav_title": "Compatibility",
+      "section": "pack-makers",
+      "order": 8,
+      "summary": "Dedicated integrations for Villager Recruits, Easy NPC, CustomNPCs (traits and scripts), generic ally adapters, and config-gated NPC mods."
+    },
+    {
+      "file": "PACK_AUTHORS.md",
+      "slug": "magic-npcs-pack-authors",
+      "title": "Magic NPCs: Pack Author Guide",
+      "nav_title": "Pack Authors",
+      "section": "pack-makers",
+      "order": 9,
+      "summary": "Datapack loadouts, precedence and pooling rules, spell manifests, focus tags, recipe overrides, Forge API events, and world upgrade notes."
+    },
+    {
+      "file": "loadouts/README.md",
+      "slug": "magic-npcs-loadout-examples",
+      "title": "Magic NPCs: Loadout Examples",
+      "nav_title": "Loadout Examples",
+      "section": "pack-makers",
+      "order": 10,
+      "summary": "Copy-paste spellcaster loadout templates for vanilla and optional NPC mods, status explanations, cooldown/cast-time tuning, and suppression stubs."
+    },
+    {
+      "file": "compat/irons-addons.md",
+      "slug": "magic-npcs-irons-addons",
+      "title": "Magic NPCs: Iron's Add-on Spells & Auditing",
+      "nav_title": "Iron's Add-ons",
+      "section": "pack-makers",
+      "order": 11,
+      "summary": "Enabling Iron's Spells add-on spells with datapack spell manifests, capability overrides, namespace trust, and offline/in-game spell auditing."
+    },
+    {
+      "file": "irons_spell_ids.md",
+      "slug": "magic-npcs-irons-spell-ids",
+      "title": "Magic NPCs: Iron's Spell IDs Reference",
+      "nav_title": "Iron's Spell IDs",
+      "section": "reference",
+      "order": 12,
+      "summary": "Categorized list of Iron's Spells registry IDs by school, highlighting reliable projectile spells and common namespace mistakes to avoid."
+    },
+    {
+      "file": "FAQ.md",
+      "slug": "magic-npcs-faq",
+      "title": "Magic NPCs: FAQ and Troubleshooting",
+      "nav_title": "FAQ & Troubleshooting",
+      "section": "players",
+      "order": 13,
+      "summary": "Troubleshooting guide for missing casts, datapack validation, villagers, add-on spells, modded AI heartbeats, and bug-report checklists."
+    }
+  ]
+}

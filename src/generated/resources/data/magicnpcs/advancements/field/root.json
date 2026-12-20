@@ -1,0 +1,38 @@
+{
+  "criteria": {
+    "has_tome": {
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "magicnpcs:school_tome"
+            ]
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "background": "minecraft:textures/block/bookshelf.png",
+    "description": {
+      "translate": "advancement.magicnpcs.field.root.desc"
+    },
+    "frame": "task",
+    "hidden": false,
+    "icon": {
+      "item": "magicnpcs:school_tome"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancement.magicnpcs.field.root.title"
+    }
+  },
+  "requirements": [
+    [
+      "has_tome"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

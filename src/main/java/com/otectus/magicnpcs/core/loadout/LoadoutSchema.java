@@ -30,14 +30,25 @@ public final class LoadoutSchema {
             LoadoutJson.ENTITY_TYPE, LoadoutJson.PROFESSION, LoadoutJson.MAX_MANA, LoadoutJson.MANA_REGEN,
             LoadoutJson.SPELLS, LoadoutJson.EQUIPMENT, LoadoutJson.CONDITIONS, LoadoutJson.POOL_WEIGHT,
             LoadoutJson.REPLACE, LoadoutJson.ENABLED, LoadoutJson.GOAL_PRIORITY, LoadoutJson.NATIVE_ATTACK,
-            LoadoutJson.CASTER_CHANCE);
+            LoadoutJson.CASTER_CHANCE, LoadoutJson.ALLOW_TRAINING);
 
     public static final Set<String> SPELL_KEYS = Set.of(
             LoadoutJson.SPELL, LoadoutJson.LEVEL, LoadoutJson.WEIGHT, LoadoutJson.MIN_RANGE,
             LoadoutJson.MAX_RANGE, LoadoutJson.SAFETY_RADIUS, LoadoutJson.ROLE, LoadoutJson.CAST_CHANCE,
             LoadoutJson.COOLDOWN, LoadoutJson.COOLDOWN_MULTIPLIER, LoadoutJson.CAST_TIME,
             LoadoutJson.CAST_TIME_MULTIPLIER, LoadoutJson.WINDUP, LoadoutJson.CONDITION,
-            LoadoutJson.REQUIRE_HELD_ITEM, LoadoutJson.REQUIRED_ITEMS, LoadoutJson.REQUIRED_HAND);
+            LoadoutJson.REQUIRE_HELD_ITEM, LoadoutJson.REQUIRED_ITEMS, LoadoutJson.REQUIRED_HAND,
+            LoadoutJson.RECIPIENT, LoadoutJson.RECIPIENT_HEALTH_AT_MOST, LoadoutJson.ALLY_RADIUS);
+
+    /** Spell keys valid inside {@code resident_roles/*.json} (adds {@code trigger} and {@code self_threshold}). */
+    public static final Set<String> RESIDENT_SPELL_KEYS = Set.of(
+            LoadoutJson.SPELL, LoadoutJson.LEVEL, LoadoutJson.WEIGHT, LoadoutJson.MIN_RANGE,
+            LoadoutJson.MAX_RANGE, LoadoutJson.SAFETY_RADIUS, LoadoutJson.ROLE, LoadoutJson.CAST_CHANCE,
+            LoadoutJson.COOLDOWN, LoadoutJson.COOLDOWN_MULTIPLIER, LoadoutJson.CAST_TIME,
+            LoadoutJson.CAST_TIME_MULTIPLIER, LoadoutJson.WINDUP, LoadoutJson.CONDITION,
+            LoadoutJson.REQUIRE_HELD_ITEM, LoadoutJson.REQUIRED_ITEMS, LoadoutJson.REQUIRED_HAND,
+            LoadoutJson.RECIPIENT, LoadoutJson.RECIPIENT_HEALTH_AT_MOST, LoadoutJson.ALLY_RADIUS,
+            LoadoutJson.TRIGGER, LoadoutJson.SELF_THRESHOLD);
 
     public static final Set<String> EQUIPMENT_KEYS = Set.of(
             LoadoutJson.MAINHAND, LoadoutJson.OFFHAND, LoadoutJson.CHANCE, LoadoutJson.ONLY_IF_EMPTY);

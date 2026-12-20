@@ -50,7 +50,8 @@ public record ReconcileResult(Outcome outcome, ReasonCode reason, String detail)
                 + "so it is deliberately left unmanaged"),
         NPC_FRAMEWORK_UNAVAILABLE("this NPC's own mod is installed but its bridge is not running"),
         NPC_FRAMEWORK_DISABLED("the integration for this NPC's own mod is switched off"),
-        UNCHANGED("the installed loadout already matches the catalog");
+        UNCHANGED("the installed loadout already matches the catalog"),
+        HELD_FOR_TEST("a GameTest installed this mob's casting goal by hand and owns it");
 
         private final String description;
 
