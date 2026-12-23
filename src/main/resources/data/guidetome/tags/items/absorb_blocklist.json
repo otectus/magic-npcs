@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "magicnpcs:school_tome",
+      "required": false
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import com.otectus.magicnpcs.core.caster.CastIntent;
 import com.otectus.magicnpcs.core.caster.CasterFacing;
 import com.otectus.magicnpcs.core.caster.MagicNpcEvents;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import com.otectus.magicnpcs.core.caster.RecipientPolicy;
 import com.otectus.magicnpcs.core.runtime.ServerContext;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
@@ -168,6 +169,8 @@ public final class MobCastSession {
         MobCastSession session = new MobCastSession(caster, recipient, spell, level, data,
                 prepared.ownsCastData(), request.source(), intent, request, leaseToken, attemptSequence);
         ManagedCasterState.of(caster).setChannelling(true);
+        NpcActivityMarkers.setCasting(caster, true);
+        NpcActivityMarkers.setBusy(caster, true);
         int castTime = Math.max(0, resolvedCastTime);
         try {
             data.initiateCast(spell, level, castTime, CastSource.MOB, SLOT);
@@ -210,6 +213,11 @@ public final class MobCastSession {
             // Best-effort cleanup on failure path.
         }
         ManagedCasterState.of(caster).setChannelling(false);
+        NpcActivityMarkers.setCasting(caster, false);
+        ServerContext ctx = ServerContext.current();
+        if (ctx == null || !ctx.leases().isBusy(caster.getUUID(), ctx.overworldGameTime())) {
+            NpcActivityMarkers.setBusy(caster, false);
+        }
     }
 
     record Prepared(MagicData data, boolean ownsCastData, boolean passed, RefusalReason refusal, String detail) {
@@ -518,10 +526,14 @@ public final class MobCastSession {
                 diagnose(caster, spell, "resetCastingState", failure);
             }
             ManagedCasterState.of(caster).setChannelling(false);
+            NpcActivityMarkers.setCasting(caster, false);
             IronsBridge.snapshotEconomy(caster);
             ServerContext ctx = ServerContext.current();
             if (ctx != null && leaseToken != null) {
                 ctx.leases().release(leaseToken);
+            }
+            if (ctx == null || !ctx.leases().isBusy(caster.getUUID(), ctx.overworldGameTime())) {
+                NpcActivityMarkers.setBusy(caster, false);
             }
         }
     }

@@ -27,6 +27,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Builds a deterministic {@link SpellcasterLoadout} from an Iron's {@link SchoolType} (R02, R05, A03, A12).
@@ -40,7 +43,24 @@ public final class SchoolSpellPool {
     private static final String[] SUPPORT_KEYWORDS =
             {"heal", "cure", "blessing", "regen", "haste", "shield", "ward", "fortify"};
 
+    private static final AtomicLong CACHE_GENERATION = new AtomicLong(0L);
+    private static final Map<ResourceLocation, SchoolPoolReport> REPORT_CACHE = new ConcurrentHashMap<>();
+
     private SchoolSpellPool() {}
+
+    /**
+     * Drop any cached school-pool reports and advance the pool generation on datapack/manifest
+     * reload so removed or changed spell manifests take effect immediately.
+     */
+    public static void invalidateCaches() {
+        REPORT_CACHE.clear();
+        CACHE_GENERATION.incrementAndGet();
+    }
+
+    /** Monotonic cache invalidation generation (for diagnostics and reload tests). */
+    public static long cacheGeneration() {
+        return CACHE_GENERATION.get();
+    }
 
     /** Result of building a school loadout, including the base sampled picks to persist on commit. */
     public record BuiltSchool(SpellcasterLoadout loadout, List<ResourceLocation> basePicks) {}
@@ -155,7 +175,12 @@ public final class SchoolSpellPool {
         }
         rows.sort(Comparator.comparing(SchoolPoolReport.Survivor::spellId));
         drops.sort(Comparator.comparing(SchoolPoolReport.Drop::spellId));
-        return new SchoolPoolReport(school.getId(), rows.size() + drops.size(), List.copyOf(rows), List.copyOf(drops));
+        SchoolPoolReport built = new SchoolPoolReport(
+                school.getId(), rows.size() + drops.size(), List.copyOf(rows), List.copyOf(drops));
+        if (school.getId() != null) {
+            REPORT_CACHE.put(school.getId(), built);
+        }
+        return built;
     }
 
     /** Every allowed school's pool composition, for the once-per-reload summary. */

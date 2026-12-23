@@ -5,6 +5,7 @@ import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.npc.AbstractVillager;
 
 import java.util.Optional;
@@ -87,8 +88,12 @@ public final class McaAdapter implements NpcAdapter {
         if (other == null || other == caster) {
             return false;
         }
-        // Always protect MCA residents (adults & children) and vanilla villagers from village magic.
-        return view.isMcaEntity(other) || other instanceof AbstractVillager;
+        // Hostile undead zombie villagers (both vanilla and MCA ZombieVillagerEntityMCA) are never allies (SE-007).
+        if (other instanceof ZombieVillager || view.isZombieVillagerEntity(other)) {
+            return false;
+        }
+        // Always protect living MCA residents (adults & children) and vanilla villagers from village magic.
+        return view.isVillagerEntity(other) || other instanceof AbstractVillager;
     }
 
     @Override

@@ -11,13 +11,17 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Verifies every Runecraft companion bridge probe (Mob Compatibility 0.4.3, Crime 1.0.1,
- * Kingdoms 0.6.0, Activities 0.1.0/0.1.1, Conversations 2.1.0) resolves exact bytecode signatures
- * against the real local companion artifacts AND fails closed cleanly when absent (§9 R14, §12 R16).
+ * Verifies every Runecraft companion bridge probe (Mob Compatibility, Crime, Kingdoms, Activities,
+ * Conversations) resolves exact bytecode signatures against the current local companion artifacts
+ * AND fails closed cleanly when absent (§9 R14, §12 R16, SE-011).
  */
 class CompanionBindingProbeTest {
 
@@ -34,59 +38,99 @@ class CompanionBindingProbeTest {
     }
 
     @Test
-    void mobCompatibility043ProbePassesAgainstRealJar() throws Exception {
-        Path jar = MODS_ROOT.resolve("MCAMobCompatibility/build/libs/mcamobcompat-forge-0.4.3+1.20.1.jar");
-        assertTrue(Files.isRegularFile(jar), "Missing local jar: " + jar);
+    void mobCompatibilityProbePassesAgainstLatestLocalJar() throws Exception {
+        Path jar = findLatestJar("MCAMobCompatibility/build/libs", "mcamobcompat-forge-", ".jar",
+                List.of("-api.jar", "-sources.jar", "-runtime-probe.jar"));
+        assertNotNull(jar, "Missing local MCAMobCompatibility jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                 CompanionBindingProbeTest.class.getClassLoader())) {
             MobCompatBridge.Binding b = MobCompatBridge.Binding.probe(cl);
-            assertTrue(b.operational(), "MobCompat probe failed: " + b.failureReason());
+            assertTrue(b.operational(), "MobCompat probe failed on " + jar.getFileName() + ": " + b.failureReason());
         }
     }
 
     @Test
-    void crime101ProbePassesAgainstRealApiJar() throws Exception {
-        Path jar = MODS_ROOT.resolve("MCACrime/build/libs/mcacrime-1.0.1-api.jar");
-        assertTrue(Files.isRegularFile(jar), "Missing local jar: " + jar);
+    void crimeProbePassesAgainstLatestLocalApiJar() throws Exception {
+        Path jar = findLatestJar("MCACrime/build/libs", "mcacrime-", "-api.jar", List.of());
+        assertNotNull(jar, "Missing local MCACrime API jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                 CompanionBindingProbeTest.class.getClassLoader())) {
             CrimeBridge.Binding b = CrimeBridge.Binding.probe(cl);
-            assertTrue(b.operational(), "Crime probe failed: " + b.failureReason());
+            assertTrue(b.operational(), "Crime probe failed on " + jar.getFileName() + ": " + b.failureReason());
         }
     }
 
     @Test
-    void kingdoms060ProbePassesAgainstRealApiJar() throws Exception {
-        Path jar = MODS_ROOT.resolve("MCAKingdoms/build/libs/mcakingdoms-0.6.0-api.jar");
-        assertTrue(Files.isRegularFile(jar), "Missing local jar: " + jar);
+    void kingdomsProbePassesAgainstLatestLocalApiJar() throws Exception {
+        Path jar = findLatestJar("MCAKingdoms/build/libs", "mcakingdoms-", "-api.jar", List.of());
+        assertNotNull(jar, "Missing local MCAKingdoms API jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                 CompanionBindingProbeTest.class.getClassLoader())) {
             KingdomsBridge.Binding b = KingdomsBridge.Binding.probe(cl);
-            assertTrue(b.operational(), "Kingdoms probe failed: " + b.failureReason());
+            assertTrue(b.operational(), "Kingdoms probe failed on " + jar.getFileName() + ": " + b.failureReason());
         }
     }
 
     @Test
-    void activities010And011ProbesPassAgainstRealApiJars() throws Exception {
-        for (String ver : new String[]{"0.1.0", "0.1.1"}) {
-            Path jar = MODS_ROOT.resolve("MCAActivities/build/libs/mcaactivities-" + ver + "-api.jar");
-            assertTrue(Files.isRegularFile(jar), "Missing local jar: " + jar);
+    void activitiesProbePassesAndBindsIsEntityInActivityAgainstRealApiJars() throws Throwable {
+        Path libs = MODS_ROOT.resolve("MCAActivities/build/libs");
+        assertTrue(Files.isDirectory(libs), "Missing MCAActivities/build/libs");
+        List<Path> apiJars;
+        try (Stream<Path> s = Files.list(libs)) {
+            apiJars = s.filter(p -> {
+                        String n = p.getFileName().toString();
+                        return n.startsWith("mcaactivities-") && n.endsWith("-api.jar");
+                    })
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                    .toList();
+        }
+        assertFalse(apiJars.isEmpty(), "Expected at least one mcaactivities-*-api.jar in " + libs);
+        for (Path jar : apiJars) {
             try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                     CompanionBindingProbeTest.class.getClassLoader())) {
                 ActivitiesBridge.Binding b = ActivitiesBridge.Binding.probe(cl);
-                assertTrue(b.operational(), "Activities " + ver + " probe failed: " + b.failureReason());
+                assertTrue(b.operational(), "Activities probe failed on " + jar.getFileName() + ": " + b.failureReason());
+                assertNotNull(b.mhIsEntityInActivity(),
+                        "SE-011: Activities probe must bind McaActivitiesApi.isEntityInActivity(UUID) on " + jar.getFileName());
+                assertFalse((boolean) b.mhIsEntityInActivity().invoke(UUID.randomUUID()),
+                        "isEntityInActivity(randomUUID) should return false without an installed backend");
             }
         }
     }
 
     @Test
-    void conversations210ProbePassesAgainstRealApiJar() throws Exception {
-        Path jar = MODS_ROOT.resolve("MCAConversations/build/libs/mcaconversations-2.1.0-api.jar");
-        assertTrue(Files.isRegularFile(jar), "Missing local jar: " + jar);
+    void conversationsProbePassesAgainstLatestLocalApiJar() throws Exception {
+        Path jar = findLatestJar("MCAConversations/build/libs", "mcaconversations-", "-api.jar", List.of());
+        assertNotNull(jar, "Missing local MCAConversations API jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                 CompanionBindingProbeTest.class.getClassLoader())) {
             ConversationsClientBridge.Binding b = ConversationsClientBridge.Binding.probe(cl);
-            assertTrue(b.operational(), "Conversations probe failed: " + b.failureReason());
+            assertTrue(b.operational(), "Conversations probe failed on " + jar.getFileName() + ": " + b.failureReason());
+        }
+    }
+
+    private static Path findLatestJar(String relDir, String prefix, String suffix, List<String> excludeSuffixes)
+            throws Exception {
+        Path dir = MODS_ROOT.resolve(relDir);
+        if (!Files.isDirectory(dir)) {
+            return null;
+        }
+        try (Stream<Path> s = Files.list(dir)) {
+            return s.filter(Files::isRegularFile)
+                    .filter(p -> {
+                        String n = p.getFileName().toString();
+                        if (!n.startsWith(prefix) || !n.endsWith(suffix)) {
+                            return false;
+                        }
+                        for (String ex : excludeSuffixes) {
+                            if (n.endsWith(ex)) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    })
+                    .max(Comparator.comparing(p -> p.getFileName().toString()))
+                    .orElse(null);
         }
     }
 }

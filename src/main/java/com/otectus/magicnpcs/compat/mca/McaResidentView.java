@@ -2,6 +2,7 @@ package com.otectus.magicnpcs.compat.mca;
 
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -53,6 +54,16 @@ public final class McaResidentView implements HostPolicyHooks.McaHook {
     @Override
     public boolean isMcaEntity(Entity entity) {
         return binding.isMcaEntity(entity);
+    }
+
+    @Override
+    public boolean isVillagerEntity(Entity entity) {
+        return binding.isVillagerEntity(entity);
+    }
+
+    @Override
+    public boolean isZombieVillagerEntity(Entity entity) {
+        return binding.isZombieVillagerEntity(entity);
     }
 
     /**
@@ -118,6 +129,12 @@ public final class McaResidentView implements HostPolicyHooks.McaHook {
         if (binding.isDoingChore(mob)) {
             return "message.magicnpcs.teacher.busy";
         }
+        // Mutual MCA: Activities coordination (SE-011 / XM-007): yield during training and calm
+        // support when resident is in an active activity, while preserving emergency combat defense
+        // and fire self-extinguish.
+        if (shouldYieldToActivity(isInMcaActivity(mob), forTraining, forCombat, mob.isOnFire())) {
+            return "message.magicnpcs.teacher.busy";
+        }
         // Panic blocks training, combat, and ordinary support; allow emergency self-extinguish when
         // fire itself triggered the villager's panic brain activity (Stop, drop and roll, §6 R07).
         if (binding.isPanicking(mob) && (forTraining || forCombat || !mob.isOnFire())) {
@@ -137,6 +154,24 @@ public final class McaResidentView implements HostPolicyHooks.McaHook {
             return "message.magicnpcs.teacher.busy";
         }
         return null;
+    }
+
+    /**
+     * Pure activity-yield rule (SE-011 / XM-007): training and calm support yield to an active
+     * MCA: Activities session, whereas emergency combat defense and fire self-extinguish do not.
+     */
+    static boolean shouldYieldToActivity(boolean inActivity, boolean forTraining, boolean forCombat, boolean onFire) {
+        return inActivity && (forTraining || (!forCombat && !onFire));
+    }
+
+    private static boolean isInMcaActivity(Mob mob) {
+        if (mob == null || !MagicNpcsConfig.integrationActivitiesEnabled()) {
+            return false;
+        }
+        if (NpcActivityMarkers.isInMcaActivity(mob)) {
+            return true;
+        }
+        return HostPolicyHooks.activities().map(h -> h.isInActivity(mob)).orElse(false);
     }
 
     @Override
@@ -260,7 +295,7 @@ public final class McaResidentView implements HostPolicyHooks.McaHook {
                 || target.level() != guard.level() || target == guard) {
             return false;
         }
-        if (target instanceof Player || target instanceof AbstractVillager || binding.isMcaEntity(target)) {
+        if (target instanceof Player || target instanceof AbstractVillager || binding.isVillagerEntity(target)) {
             return false;
         }
         if (target instanceof TamableAnimal ta && ta.isTame()) {

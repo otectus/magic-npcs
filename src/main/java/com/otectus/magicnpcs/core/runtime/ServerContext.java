@@ -1,6 +1,8 @@
 package com.otectus.magicnpcs.core.runtime;
 
 import com.otectus.magicnpcs.core.caster.ActionLease;
+import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import com.otectus.magicnpcs.core.caster.ReconcileReason;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -48,6 +50,9 @@ public final class ServerContext {
     /** Compact type buckets for fast type-scoped discovery without scanning unrelated mobs. */
     private final Map<ResourceLocation, Set<MobKey>> loadedByType = new HashMap<>();
 
+    /** Fast O(1) lookup of which loaded dimension holds an indexed mob UUID (for lease marker sync). */
+    private final Map<UUID, ResourceKey<Level>> dimensionByActor = new HashMap<>();
+
     /** Duplicate live UUID quarantine set (R08: if two live objects share one UUID, quarantine mutations). */
     private final Set<UUID> duplicateLiveUuids = new LinkedHashSet<>();
 
@@ -83,6 +88,60 @@ public final class ServerContext {
 
     private ServerContext(MinecraftServer server) {
         this.server = server;
+        this.leases.setListener(new ActionLease.LeaseListener() {
+            @Override
+            public void onLeaseAcquired(ActionLease.Token token) {
+                Entity entity = resolveLoadedEntity(token.actorUuid());
+                if (entity == null) {
+                    return;
+                }
+                NpcActivityMarkers.setBusy(entity, true);
+                if (token.kind() == ActionLease.OwnerKind.AI_CAST
+                        || token.kind() == ActionLease.OwnerKind.DETACHED_CAST) {
+                    NpcActivityMarkers.setCasting(entity, true);
+                }
+            }
+
+            @Override
+            public void onLeaseReleased(ActionLease.Token token) {
+                Entity entity = resolveLoadedEntity(token.actorUuid());
+                if (entity == null) {
+                    return;
+                }
+                boolean channelling = entity instanceof Mob mob
+                        && ManagedCasterState.peek(mob) != null
+                        && ManagedCasterState.peek(mob).channelling();
+                if (!channelling) {
+                    NpcActivityMarkers.setCasting(entity, false);
+                    if (!leases.isBusy(token.actorUuid(), overworldGameTime())) {
+                        NpcActivityMarkers.setBusy(entity, false);
+                    }
+                }
+            }
+        });
+    }
+
+    private Entity resolveLoadedEntity(UUID uuid) {
+        if (server == null || uuid == null) {
+            return null;
+        }
+        ResourceKey<Level> dim = dimensionByActor.get(uuid);
+        if (dim != null) {
+            ServerLevel level = server.getLevel(dim);
+            if (level != null) {
+                Entity ent = level.getEntity(uuid);
+                if (ent != null) {
+                    return ent;
+                }
+            }
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity ent = level.getEntity(uuid);
+            if (ent != null) {
+                return ent;
+            }
+        }
+        return null;
     }
 
     public static ServerContext attach(MinecraftServer server) {
@@ -152,8 +211,14 @@ public final class ServerContext {
         int slot = Math.floorMod(uuid.hashCode(), 100);
         MobEntry entry = new MobEntry(dim, uuid, type, identity, slot);
         dimMap.put(uuid, entry);
+        dimensionByActor.put(uuid, dim);
         if (type != null) {
             loadedByType.computeIfAbsent(type, k -> new LinkedHashSet<>()).add(new MobKey(dim, uuid));
+        }
+        // Scrub any stale transient busy/casting markers left on disk from an unclean shutdown (SE-011).
+        boolean channelling = ManagedCasterState.peek(mob) != null && ManagedCasterState.peek(mob).channelling();
+        if (!channelling && !leases.isBusy(uuid, overworldGameTime())) {
+            NpcActivityMarkers.clearAll(mob);
         }
     }
 
@@ -165,12 +230,15 @@ public final class ServerContext {
         UUID uuid = mob.getUUID();
         int identity = System.identityHashCode(mob);
 
+        NpcActivityMarkers.clearAll(mob);
+
         Map<UUID, MobEntry> dimMap = loadedByDimension.get(dim);
         if (dimMap != null) {
             MobEntry currentEntry = dimMap.get(uuid);
             // R03: old leave events cannot evict a replacement entity with a different object identity!
             if (currentEntry != null && currentEntry.identityHash() == identity) {
                 dimMap.remove(uuid);
+                dimensionByActor.remove(uuid, dim);
                 if (currentEntry.entityType() != null) {
                     Set<MobKey> bucket = loadedByType.get(currentEntry.entityType());
                     if (bucket != null) {
@@ -195,6 +263,11 @@ public final class ServerContext {
         Map<UUID, MobEntry> removed = loadedByDimension.remove(dim);
         if (removed != null) {
             for (MobEntry e : removed.values()) {
+                Entity ent = level.getEntity(e.uuid());
+                if (ent != null) {
+                    NpcActivityMarkers.clearAll(ent);
+                }
+                dimensionByActor.remove(e.uuid(), dim);
                 if (e.entityType() != null) {
                     Set<MobKey> bucket = loadedByType.get(e.entityType());
                     if (bucket != null) {
@@ -448,6 +521,7 @@ public final class ServerContext {
         leases.clear();
         loadedByDimension.clear();
         loadedByType.clear();
+        dimensionByActor.clear();
         duplicateLiveUuids.clear();
         urgentQueue.clear();
         routineQueue.clear();

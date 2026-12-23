@@ -19,6 +19,7 @@ import com.otectus.magicnpcs.compat.recruits.RecruitsIntegration;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import com.otectus.magicnpcs.core.caster.ReconcileReason;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
@@ -120,7 +121,7 @@ public class MagicNpcs {
             IronsIntegration.init(modEventBus);
         }
 
-        // Dedicated MCA Reborn 7.7.5+1.20.1 integration (priority 120, before generic fallbacks).
+        // Dedicated MCA Reborn 7.7.6+1.20.1 integration (priority 120, before generic fallbacks).
         McaIntegration.init();
 
         // Companion Runecraft ecosystem bridges (P0 safety: Mob Compatibility, Crime; P1: Kingdoms, Activities).
@@ -355,6 +356,7 @@ public class MagicNpcs {
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
         if (event.getEntity().level() instanceof ServerLevel sl && event.getEntity() instanceof Mob mob) {
+            NpcActivityMarkers.clearAll(mob);
             ServerContext ctx = ServerContext.current();
             if (ctx != null) {
                 ctx.leases().forceReleaseActor(mob.getUUID());

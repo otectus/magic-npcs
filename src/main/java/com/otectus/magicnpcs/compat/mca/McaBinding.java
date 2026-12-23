@@ -18,7 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Cached {@link MethodHandle} binding manifest for MCA Reborn 7.7.5+1.20.1 (§8 R10).
+ * Cached {@link MethodHandle} binding manifest for MCA Reborn 7.7.6+1.20.1 (§8 R10).
  *
  * <p>Probes {@code forge.net.conczin.mca.} (Forgix-merged universal Modrinth/CurseForge jar) then
  * {@code net.conczin.mca.} (unmerged dev jar) using {@code Class.forName(name, false, loader)} and
@@ -173,14 +173,14 @@ public final class McaBinding {
     public String failureReason() { return failureReason; }
 
     /**
-     * Probe MCA 7.7.5+1.20.1 classes and members using the supplied {@link ClassLoader}.
+     * Probe MCA 7.7.6+1.20.1 classes and members using the supplied {@link ClassLoader}.
      * Set {@code resolveStaticValues} to false for pure bytecode signature verification in unit tests
      * without bootstrapping Minecraft registries, or true at live mod runtime!
      */
     public static McaBinding probe(ClassLoader loader, boolean resolveStaticValues) {
         String root = detectRoot(loader);
         if (root == null) {
-            return failed("MCA Reborn 7.7.5+1.20.1 package (forge.net.conczin.mca or net.conczin.mca) not found");
+            return failed("MCA Reborn 7.7.1+ package (forge.net.conczin.mca or net.conczin.mca) not found");
         }
         try {
             MethodHandles.Lookup lookup = MethodHandles.publicLookup();

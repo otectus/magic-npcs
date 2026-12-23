@@ -68,6 +68,8 @@ public class IronsSpellcasterHandler {
     /** Register the Iron's runtime hook on {@link HostPolicyHooks} once when Iron's integration loads. */
     static void registerHostHook() {
         HostPolicyHooks.setIronsHook(new IronsHostHookImpl());
+        com.otectus.magicnpcs.core.spell.SpellManifestStore.addReloadListener(
+                ManifestReconciler::invalidateReloadCaches);
     }
 
     @SubscribeEvent
@@ -78,6 +80,8 @@ public class IronsSpellcasterHandler {
     @SubscribeEvent
     public void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
         CasterReconciler.clearClampWarnings();
+        ManifestReconciler.reset();
+        ManifestReconciler.invalidateReloadCaches();
     }
 
     @SubscribeEvent

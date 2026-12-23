@@ -1,7 +1,9 @@
 package com.otectus.magicnpcs.core.caster;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -47,8 +49,18 @@ public final class ActionLease {
 
     private record RecipientKey(UUID recipientUuid, EffectFamily family) {}
 
+    public interface LeaseListener {
+        void onLeaseAcquired(Token token);
+        void onLeaseReleased(Token token);
+    }
+
     private final Map<UUID, Token> actorLeases = new HashMap<>();
     private final Map<RecipientKey, Long> recipientClaims = new HashMap<>();
+    private LeaseListener listener;
+
+    public void setListener(LeaseListener listener) {
+        this.listener = listener;
+    }
 
     /**
      * Attempt to acquire an exclusive lease for {@code actorUuid} (and optionally a recipient claim).
@@ -78,6 +90,9 @@ public final class ActionLease {
         if (rKey != null) {
             recipientClaims.put(rKey, id);
         }
+        if (listener != null) {
+            listener.onLeaseAcquired(token);
+        }
         return token;
     }
 
@@ -103,8 +118,10 @@ public final class ActionLease {
             return;
         }
         Token live = actorLeases.get(token.actorUuid());
+        boolean removedActor = false;
         if (live != null && live.id() == token.id()) {
             actorLeases.remove(token.actorUuid());
+            removedActor = true;
         }
         if (token.claimedRecipient() != null && token.claimedFamily() != null) {
             RecipientKey rKey = new RecipientKey(token.claimedRecipient(), token.claimedFamily());
@@ -112,6 +129,9 @@ public final class ActionLease {
             if (Objects.equals(ownerId, token.id())) {
                 recipientClaims.remove(rKey);
             }
+        }
+        if (removedActor && listener != null) {
+            listener.onLeaseReleased(live);
         }
     }
 
@@ -126,6 +146,9 @@ public final class ActionLease {
             if (Objects.equals(recipientClaims.get(rKey), removed.id())) {
                 recipientClaims.remove(rKey);
             }
+        }
+        if (removed != null && listener != null) {
+            listener.onLeaseReleased(removed);
         }
     }
 
@@ -176,6 +199,7 @@ public final class ActionLease {
         if (actorLeases.isEmpty()) {
             return;
         }
+        List<Token> expired = listener != null ? new ArrayList<>() : null;
         Iterator<Map.Entry<UUID, Token>> it = actorLeases.entrySet().iterator();
         while (it.hasNext()) {
             Token t = it.next().getValue();
@@ -187,6 +211,14 @@ public final class ActionLease {
                         recipientClaims.remove(rKey);
                     }
                 }
+                if (expired != null) {
+                    expired.add(t);
+                }
+            }
+        }
+        if (expired != null && listener != null) {
+            for (Token t : expired) {
+                listener.onLeaseReleased(t);
             }
         }
     }
@@ -200,6 +232,15 @@ public final class ActionLease {
     }
 
     public void clear() {
+        if (listener != null && !actorLeases.isEmpty()) {
+            List<Token> snapshot = new ArrayList<>(actorLeases.values());
+            actorLeases.clear();
+            recipientClaims.clear();
+            for (Token t : snapshot) {
+                listener.onLeaseReleased(t);
+            }
+            return;
+        }
         actorLeases.clear();
         recipientClaims.clear();
     }

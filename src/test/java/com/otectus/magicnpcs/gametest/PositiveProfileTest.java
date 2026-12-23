@@ -77,14 +77,14 @@ class PositiveProfileTest {
     @Test
     void forbiddenLoadedModFailsProfile() {
         assertEquals(PositiveProfile.Verdict.FORBIDDEN_LOADED,
-                PositiveProfile.verdictFor("mca", true, "7.7.5+1.20.1", Set.of("mca"),
-                        java.util.Map.of("mca", "7.7.5+1.20.1"), Set.of("irons_spellbooks=1.20.1-3.16.4")));
+                PositiveProfile.verdictFor("mca", true, "7.7.6+1.20.1", Set.of("mca"),
+                        java.util.Map.of("mca", "7.7.6+1.20.1"), Set.of("irons_spellbooks=1.20.1-3.16.4")));
     }
 
     @Test
     void parseExpectedVersionsHandlesMultiplePins() {
-        var pins = PositiveProfile.parseExpectedVersions("irons_spellbooks=1.20.1-3.15.0, mca=7.7.5+1.20.1");
+        var pins = PositiveProfile.parseExpectedVersions("irons_spellbooks=1.20.1-3.15.0, mca=7.7.6+1.20.1");
         assertEquals("1.20.1-3.15.0", pins.get("irons_spellbooks"));
-        assertEquals("7.7.5+1.20.1", pins.get("mca"));
+        assertEquals("7.7.6+1.20.1", pins.get("mca"));
     }
 }

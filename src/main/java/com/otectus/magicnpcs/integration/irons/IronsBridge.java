@@ -78,6 +78,11 @@ public final class IronsBridge {
         return index;
     }
 
+    /** Drop cached registry indexes on datapack reload or server reset. */
+    public static void invalidateCaches() {
+        pathIndex = null;
+    }
+
     /** @return true if the caster holds an item in the {@link #SPELL_FOCUSES} tag in either hand. */
     public static boolean holdsSpellFocus(LivingEntity caster) {
         return caster.getItemInHand(InteractionHand.MAIN_HAND).is(SPELL_FOCUSES)

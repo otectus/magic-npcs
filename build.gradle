@@ -94,6 +94,43 @@ def recruitsJar = file("libs/recruits-${recruits_jar_version}.jar")
 // file name, and compiling against the wrong one fails at runtime rather than at build time.
 def customNpcsJar = file("libs/${customnpcs_jar_artifact}-${customnpcs_jar_version}.jar")
 
+// Resolve optional MCA companion jars from sibling build/libs/ directories: prefer the pinned
+// gradle.properties version, falling back to the latest non-classifier jar matching artifactPrefix.
+def resolveCompanionJar = { String siblingDir, String artifactPrefix, String preferredVersion ->
+    File libsDir = file("../${siblingDir}/build/libs")
+    if (!libsDir.isDirectory()) {
+        return null
+    }
+    if (preferredVersion != null && !preferredVersion.isBlank()) {
+        File preferred = new File(libsDir, "${artifactPrefix}-${preferredVersion}.jar")
+        if (preferred.isFile()) {
+            return [file: preferred, version: preferredVersion]
+        }
+    }
+    def excludedSuffixes = ['-api.jar', '-sources.jar', '-javadoc.jar', '-standalone.jar', '-runtime-probe.jar', '-dev.jar']
+    File[] matches = libsDir.listFiles({ File f ->
+        String n = f.name
+        n.startsWith("${artifactPrefix}-") && n.endsWith('.jar') && !excludedSuffixes.any { n.endsWith(it) }
+    } as FileFilter)
+    if (matches == null || matches.length == 0) {
+        return null
+    }
+    File chosen = matches.sort { a, b ->
+        int cmp = b.name <=> a.name
+        cmp != 0 ? cmp : (b.lastModified() <=> a.lastModified())
+    }[0]
+    String ver = chosen.name.substring(artifactPrefix.length() + 1, chosen.name.length() - 4)
+    return [file: chosen, version: ver]
+}
+
+def mcaCompanionSpecs = [
+        [sibling: 'MCAMobCompatibility', artifact: 'mcamobcompat-forge', preferred: companion_mcamobcompat_version],
+        [sibling: 'MCACrime',            artifact: 'mcacrime',           preferred: companion_mcacrime_version],
+        [sibling: 'MCAKingdoms',         artifact: 'mcakingdoms',        preferred: companion_mcakingdoms_version],
+        [sibling: 'MCAConversations',    artifact: 'mcaconversations',   preferred: companion_mcaconversations_version],
+        [sibling: 'MCAActivities',       artifact: 'mcaactivities',      preferred: companion_mcaactivities_version],
+]
+
 repositories {
     mavenCentral()
     maven {
@@ -174,20 +211,11 @@ dependencies {
         runtimeOnly fg.deobf(mca_runtime_coordinate)
     }
     if (project.hasProperty('mcaCompanionsRuntime') || ['mca-companions', 'runecraft'].contains(selectedPositiveProfile())) {
-        if (file('../MCAMobCompatibility/build/libs/mcamobcompat-forge-0.4.3+1.20.1.jar').exists()) {
-            runtimeOnly fg.deobf("blank:mcamobcompat-forge:0.4.3+1.20.1")
-        }
-        if (file('../MCACrime/build/libs/mcacrime-1.0.1.jar').exists()) {
-            runtimeOnly fg.deobf("blank:mcacrime:1.0.1")
-        }
-        if (file('../MCAKingdoms/build/libs/mcakingdoms-0.6.0.jar').exists()) {
-            runtimeOnly fg.deobf("blank:mcakingdoms:0.6.0")
-        }
-        if (file('../MCAConversations/build/libs/mcaconversations-2.1.0.jar').exists()) {
-            runtimeOnly fg.deobf("blank:mcaconversations:2.1.0")
-        }
-        if (file('../MCAActivities/build/libs/mcaactivities-0.1.0.jar').exists()) {
-            runtimeOnly fg.deobf("blank:mcaactivities:0.1.0")
+        mcaCompanionSpecs.each { spec ->
+            def resolved = resolveCompanionJar(spec.sibling, spec.artifact, spec.preferred)
+            if (resolved != null) {
+                runtimeOnly fg.deobf("blank:${spec.artifact}:${resolved.version}")
+            }
         }
     }
     if (project.hasProperty('devRuntime')) {
@@ -648,11 +676,11 @@ def positiveProfileTable() {
     return [
             // Standalone field-care and Tome path, deliberately WITHOUT Iron's.
             'field-only'      : [],
-            // MCA Reborn 7.7.5 practical field care & mentorship, deliberately WITHOUT Iron's.
+            // MCA Reborn 7.7.6 practical field care & mentorship, deliberately WITHOUT Iron's.
             'mca-field'       : ['mca'],
-            // MCA Reborn 7.7.5 + Iron's Spellbooks.
+            // MCA Reborn 7.7.6 + Iron's Spellbooks.
             'mca-irons'       : ['mca', 'irons_spellbooks'],
-            // MCA Reborn 7.7.5 + Iron's + all five companion mods.
+            // MCA Reborn 7.7.6 + Iron's + all five companion mods.
             'mca-companions'  : ['mca', 'irons_spellbooks', 'mcamobcompat', 'mcacrime', 'mcakingdoms',
                                  'mcaconversations', 'mcaactivities'],
             // The compile floor: Iron's alone, at the exact compile-floor version (3.15.0).
@@ -827,15 +855,10 @@ tasks.register('checkPositiveGameTestPreflight') {
             problems << "profile '${profile}' deliberately excludes Iron's, so it must run without -PdevRuntime"
         }
         if (required.contains('mcamobcompat')) {
-            [
-                    file('../MCAMobCompatibility/build/libs/mcamobcompat-forge-0.4.3+1.20.1.jar'),
-                    file('../MCACrime/build/libs/mcacrime-1.0.1.jar'),
-                    file('../MCAKingdoms/build/libs/mcakingdoms-0.6.0.jar'),
-                    file('../MCAConversations/build/libs/mcaconversations-2.1.0.jar'),
-                    file('../MCAActivities/build/libs/mcaactivities-0.1.0.jar'),
-            ].each { File cj ->
-                if (!cj.exists()) {
-                    problems << "profile '${profile}' requires companion jar ${cj}, which does not exist"
+            mcaCompanionSpecs.each { spec ->
+                def resolved = resolveCompanionJar(spec.sibling, spec.artifact, spec.preferred)
+                if (resolved == null) {
+                    problems << "profile '${profile}' requires companion jar ../${spec.sibling}/build/libs/${spec.artifact}-${spec.preferred}.jar (or latest matching jar), which does not exist"
                 }
             }
         }

@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Builds an immutable {@link PlanResult} / {@link AssignmentPlan} for a mob (R02).
@@ -51,8 +52,23 @@ public final class ResolvedPlanFactory {
 
     private static final ResourceLocation NO_PROFESSION = new ResourceLocation("minecraft", "none");
     private static final ResourceLocation PEACEFUL_PERSONALITY = new ResourceLocation("mca", "peaceful");
+    private static final AtomicLong CACHE_GENERATION = new AtomicLong(0L);
 
     private ResolvedPlanFactory() {}
+
+    /**
+     * Invalidate any cached resolved plan inputs and downstream spell pools on datapack/manifest
+     * reload so removed or changed manifests take effect immediately.
+     */
+    public static void invalidateCaches() {
+        CACHE_GENERATION.incrementAndGet();
+        SchoolSpellPool.invalidateCaches();
+    }
+
+    /** Monotonic invalidation generation (for diagnostics and reload tests). */
+    public static long cacheGeneration() {
+        return CACHE_GENERATION.get();
+    }
 
     /** Side-effect-free preview of the actor's current effective plan. */
     public static PlanResult preview(Mob mob) {

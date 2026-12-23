@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Reflection signature probe verifying {@link McaBinding} resolves every mandatory MCA Reborn
- * 7.7.5+1.20.1 class, field, enum constant, and non-bridge method against the real cached
- * Modrinth universal jar (§8 R10, §12 R16).
+ * 7.7.6+1.20.1 class, field, enum constant, and non-bridge method against the real cached
+ * Modrinth universal jar (§8 R10, §12 R16, SE-007, SE-011).
  */
 class McaBindingProbeTest {
 
@@ -27,9 +27,9 @@ class McaBindingProbeTest {
     }
 
     @Test
-    void probeResolvesEveryMemberAgainstRealMca775Jar() throws Exception {
-        Path jar = findCachedMca775Jar().orElse(null);
-        assertNotNull(jar, "Expected cached minecraft-comes-alive-reborn-7.7.5+1.20.1.jar in Gradle cache");
+    void probeResolvesEveryMemberAgainstRealMca776Jar() throws Exception {
+        Path jar = findCachedMca776Jar().orElse(null);
+        assertNotNull(jar, "Expected cached minecraft-comes-alive-reborn-7.7.6+1.20.1.jar in Gradle cache");
         assertTrue(Files.isRegularFile(jar));
 
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
@@ -40,6 +40,12 @@ class McaBindingProbeTest {
             assertEquals("forge.net.conczin.mca.", binding.resolvedRoot());
             assertNotNull(binding.villagerClass);
             assertNotNull(binding.zombieClass);
+            // SE-007: ZombieVillagerEntityMCA is a distinct hostile Enemy subclass, NOT a living VillagerEntityMCA.
+            assertNotEquals(binding.villagerClass, binding.zombieClass);
+            assertFalse(binding.villagerClass.isAssignableFrom(binding.zombieClass));
+            assertTrue(net.minecraft.world.entity.monster.Enemy.class.isAssignableFrom(binding.zombieClass));
+            assertTrue(net.minecraft.world.entity.monster.ZombieVillager.class.isAssignableFrom(binding.zombieClass));
+            assertFalse(net.minecraft.world.entity.npc.AbstractVillager.class.isAssignableFrom(binding.zombieClass));
             assertNotNull(binding.mhGetProfessionId);
             assertNotNull(binding.mhIsGuard);
             assertNotNull(binding.mhGetMcaBrain);
@@ -74,15 +80,19 @@ class McaBindingProbeTest {
         }
     }
 
-    private static Optional<Path> findCachedMca775Jar() throws Exception {
+    private static Optional<Path> findCachedMca776Jar() throws Exception {
         Path cacheRoot = Path.of(System.getProperty("user.home"), ".gradle", "caches", "modules-2", "files-2.1",
                 "maven.modrinth", "minecraft-comes-alive-reborn");
-        if (!Files.isDirectory(cacheRoot)) {
-            return Optional.empty();
+        if (Files.isDirectory(cacheRoot)) {
+            try (Stream<Path> walk = Files.walk(cacheRoot)) {
+                Optional<Path> cached = walk
+                        .filter(p -> p.getFileName().toString().equals("minecraft-comes-alive-reborn-7.7.6+1.20.1.jar"))
+                        .findFirst();
+                if (cached.isPresent()) {
+                    return cached;
+                }
+            }
         }
-        try (Stream<Path> walk = Files.walk(cacheRoot)) {
-            return walk.filter(p -> p.getFileName().toString().equals("minecraft-comes-alive-reborn-7.7.5+1.20.1.jar"))
-                    .findFirst();
-        }
+        return Optional.empty();
     }
 }

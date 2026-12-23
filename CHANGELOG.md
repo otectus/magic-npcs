@@ -3,6 +3,31 @@
 All notable changes to Magic NPCs are documented here. Versions follow
 `MAJOR.MINOR.PATCH`; this is a pre-1.0 line.
 
+## [0.9.3] — 2026-12-23 — MCA 7.7.6+ compatibility, mutual Activities coordination, and manifest reload fixes
+
+A compatibility and reliability patch tightening MCA Reborn 7.7.1+ / 7.7.6+ support, adding
+bidirectional MCA: Activities coordination and zero-allocation activity markers, reconciling
+datapack spell manifests with immediate `/reload` cache invalidation, and fixing hostile MCA
+zombie villager targeting.
+
+### Added
+
+- **Bidirectional MCA: Activities coordination & lightweight activity markers.**
+  - Residents participating in an active **MCA: Activities** session (detected via `mcaactivities:active` in `PersistentData` or `McaActivitiesApi.isEntityInActivity(UUID)`) now yield cleanly during field training and calm support, while emergency combat defense and fire self-extinguish are never blocked.
+  - Magic NPCs' `ExternalScheduleProvider` now also reports active spell casts and channelling (`message.magicnpcs.busy.casting`, *"In the middle of casting a spell"*) alongside training and field care.
+  - Publishes zero-dependency `magicnpcs:busy` and `magicnpcs:casting` `PersistentData` markers while leases or spell casts are active — without allocating `ForgeData` on untouched entities — and clears them on release, expiration, cast end, death, zombie conversion, unload, level unload, server stop, and stale-marker load scrub.
+- **Datapack spell manifest reconciliation & `/magicnpcs config` status.** Reconciles loaded `data/<ns>/spell_manifests/*.json` entries against the live spell registry on startup and on every `/reload`, logging a concise once-per-reload summary (with a sample of up to 10 absent/unregistered spell IDs while keeping them filtered out) and adding a `datapack manifests` row to `/magicnpcs config`.
+- **Guide Tome compatibility tag.** Adds an optional `magicnpcs:school_tome` entry to `data/guidetome/tags/items/absorb_blocklist.json` so Guide Tome does not absorb the School Tome when installed.
+
+### Changed
+
+- **MCA Reborn dependency floor & companion runtime targets.** Tightened the optional `mca` dependency range in `META-INF/mods.toml` from `[7.0,)` to `[7.7.1,)` (since 7.6.x lacks `forge.net.conczin.mca`), updated runtime verification to **MCA Reborn 7.7.6+1.20.1**, and updated optional sibling companion runtime resolution to `mcamobcompat` `0.4.5+1.20.1`, `mcacrime` `1.0.6`, `mcakingdoms` `0.6.2`, `mcaconversations` `2.1.2`, and `mcaactivities` `0.2.1` (with automatic latest-jar fallback).
+
+### Fixed
+
+- **MCA zombie villager ally/enemy classification.** `McaAdapter.isAlly` and `McaResidentView.isGuardEnemy` previously matched all MCA entities indiscriminately, treating hostile `ZombieVillagerEntityMCA` mobs as protected allies and rejecting them as guard targets. Living `VillagerEntityMCA` residents remain protected while both vanilla `ZombieVillager` and MCA `ZombieVillagerEntityMCA` are excluded from allies and accepted as valid guard enemies (while MCA zombie villagers remain claimed by `McaAdapter` and blocked from casting).
+- **Immediate datapack spell manifest reload invalidation.** Reloading datapacks (`/reload`) or stopping a server now immediately invalidates cached Iron's registry path indexes (`IronsBridge`), school spell pools (`SchoolSpellPool`), and resolved plan cache generations (`ResolvedPlanFactory`), so added, modified, or removed `spell_manifests/*.json` files take effect without restarting.
+
 ## [0.9.2] — 2026-12-20 — Field lessons and village magic
 
 A major feature, integration, and architecture release delivering a complete survival loop for

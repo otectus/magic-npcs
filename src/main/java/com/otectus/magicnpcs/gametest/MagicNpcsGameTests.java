@@ -797,10 +797,43 @@ public final class MagicNpcsGameTests {
                     + resolved + " priority=" + resolved.priority());
             return;
         }
-        if (!hook.isMcaEntity(resident)) {
-            helper.fail("McaHook.isMcaEntity returned false for real mca:female_villager");
+        if (!hook.isMcaEntity(resident) || !hook.isVillagerEntity(resident) || hook.isZombieVillagerEntity(resident)) {
+            helper.fail("McaHook misclassified real mca:female_villager");
             return;
         }
+        // SE-007: ZombieVillagerEntityMCA must remain claimed (no casting) but NOT be treated as a living ally!
+        EntityType<?> zombieType = BuiltInRegistries.ENTITY_TYPE.getOptional(new ResourceLocation("mca", "male_zombie_villager"))
+                .orElse(null);
+        if (zombieType != null && zombieType.create(helper.getLevel()) instanceof Mob zombieMca) {
+            zombieMca.setPos(abs.getX() + 2.5, abs.getY(), abs.getZ() + 0.5);
+            helper.getLevel().addFreshEntity(zombieMca);
+            NpcAdapter zombieAdapter = NpcAdapters.resolve(zombieMca);
+            if (!hook.isMcaEntity(zombieMca) || hook.isVillagerEntity(zombieMca) || !hook.isZombieVillagerEntity(zombieMca)) {
+                helper.fail("SE-007: McaHook misclassified mca:male_zombie_villager");
+                return;
+            }
+            if (zombieAdapter.priority() < 120 || zombieAdapter.canCastNow(zombieMca) || zombieAdapter.canSupportCastNow(zombieMca)) {
+                helper.fail("SE-007: mca:male_zombie_villager must stay claimed by McaAdapter and blocked from casting");
+                return;
+            }
+            if (resolved.isAlly(resident, zombieMca)) {
+                helper.fail("SE-007: McaAdapter.isAlly must return false for hostile mca:male_zombie_villager");
+                return;
+            }
+            if (!hook.isGuardEnemy(resident, zombieMca)) {
+                helper.fail("SE-007: McaResidentView.isGuardEnemy must accept hostile mca:male_zombie_villager");
+                return;
+            }
+        }
+        // SE-011: mcaactivities:active marker blocks training/calm support without blocking combat defense.
+        resident.getPersistentData().putBoolean(com.otectus.magicnpcs.core.caster.NpcActivityMarkers.KEY_MCA_ACTIVITIES_ACTIVE, true);
+        if (hook.isVerifiedAdultResident(resident)) {
+            if (hook.dutyBlocker(resident, true, false) == null || hook.dutyBlocker(resident, false, false) == null) {
+                helper.fail("SE-011: mcaactivities:active must block training and calm support in dutyBlocker");
+                return;
+            }
+        }
+        resident.getPersistentData().remove(com.otectus.magicnpcs.core.caster.NpcActivityMarkers.KEY_MCA_ACTIVITIES_ACTIVE);
         helper.succeed();
     }
 

@@ -30,6 +30,16 @@ public final class HostPolicyHooks {
         /** True if entity is an actual MCA resident (male/female VillagerEntityMCA) or MCA zombie. */
         boolean isMcaEntity(Entity entity);
 
+        /** True ONLY for living VillagerEntityMCA (excludes hostile ZombieVillagerEntityMCA). */
+        default boolean isVillagerEntity(Entity entity) {
+            return isMcaEntity(entity);
+        }
+
+        /** True ONLY for hostile ZombieVillagerEntityMCA. */
+        default boolean isZombieVillagerEntity(Entity entity) {
+            return false;
+        }
+
         /** True ONLY for live adult VillagerEntityMCA (mca:male_villager or mca:female_villager). */
         boolean isVerifiedAdultResident(Mob mob);
 
@@ -132,6 +142,12 @@ public final class HostPolicyHooks {
         GuardAuthority checkGuardEditAuthority(ServerPlayer player, ServerLevel level, BlockPos pos);
     }
 
+    /** MCA: Activities mutual participation bridge (SE-011 / XM-007). */
+    public interface ActivitiesHook {
+        /** True if {@code entity} is currently participating in an active MCA: Activities session. */
+        boolean isInActivity(LivingEntity entity);
+    }
+
     /** Iron's Spellbooks neutral runtime hook so core/ can inspect/validate/apply without importing Iron's. */
     public interface IronsHook {
         boolean isLoaded();
@@ -176,6 +192,7 @@ public final class HostPolicyHooks {
     private static volatile MobCompatHook mobCompatHook;
     private static volatile CrimeHook crimeHook;
     private static volatile KingdomsHook kingdomsHook;
+    private static volatile ActivitiesHook activitiesHook;
     private static volatile IronsHook ironsHook;
 
     public static void setMcaHook(McaHook hook) { mcaHook = hook; }
@@ -190,6 +207,9 @@ public final class HostPolicyHooks {
     public static void setKingdomsHook(KingdomsHook hook) { kingdomsHook = hook; }
     public static Optional<KingdomsHook> kingdoms() { return Optional.ofNullable(kingdomsHook); }
 
+    public static void setActivitiesHook(ActivitiesHook hook) { activitiesHook = hook; }
+    public static Optional<ActivitiesHook> activities() { return Optional.ofNullable(activitiesHook); }
+
     public static void setIronsHook(IronsHook hook) { ironsHook = hook; }
     public static Optional<IronsHook> irons() { return Optional.ofNullable(ironsHook); }
 
@@ -198,6 +218,7 @@ public final class HostPolicyHooks {
         mobCompatHook = null;
         crimeHook = null;
         kingdomsHook = null;
+        activitiesHook = null;
         ironsHook = null;
     }
 }

@@ -7,6 +7,7 @@ import com.otectus.magicnpcs.core.SchoolData;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
 import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
 import com.otectus.magicnpcs.core.runtime.ServerContext;
 import net.minecraft.resources.ResourceLocation;
@@ -21,7 +22,7 @@ import net.minecraftforge.fml.ModList;
 import java.util.Set;
 
 /**
- * Isolated MCA Reborn 7.7.5+1.20.1 integration lifecycle, status reporting, and conversion/revival
+ * Isolated MCA Reborn 7.7.6+1.20.1 integration lifecycle, status reporting, and conversion/revival
  * guard (§8 R10–R12).
  */
 public final class McaIntegration {
@@ -101,6 +102,7 @@ public final class McaIntegration {
 
         // 1. Infection / conversion to ZombieVillagerEntityMCA: block & disarm immediately (§8 R12).
         if (binding.isZombieVillagerEntity(mob)) {
+            NpcActivityMarkers.clearAll(mob);
             ServerContext ctx = ServerContext.current();
             if (ctx != null) {
                 ctx.leases().forceReleaseActor(mob.getUUID());

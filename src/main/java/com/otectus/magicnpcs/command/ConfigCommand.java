@@ -114,6 +114,9 @@ public final class ConfigCommand {
                 com.otectus.magicnpcs.core.spell.SpellManifestStore.sources().size() + " file(s), "
                         + com.otectus.magicnpcs.core.spell.SpellManifestStore.snapshot().size() + " spell(s)",
                 ChatFormatting.WHITE);
+        row(src, "datapack manifests", ManifestReconciler.datapackSummary(),
+                ManifestReconciler.datapackCurrent().map(r -> !r.hasAbsent()).orElse(true)
+                        ? ChatFormatting.WHITE : ChatFormatting.YELLOW);
 
         // --- casting policy --------------------------------------------------------------------
         header(src, "casting policy");

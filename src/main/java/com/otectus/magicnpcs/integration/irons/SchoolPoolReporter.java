@@ -30,6 +30,9 @@ public final class SchoolPoolReporter extends SimplePreparableReloadListener<Voi
 
     @Override
     protected void apply(Void nothing, ResourceManager resourceManager, ProfilerFiller profiler) {
+        // Reconcile newly loaded datapack manifests and invalidate cached pools/plans immediately.
+        ManifestReconciler.onDatapackReload();
+
         if (!MagicNpcsConfig.SPEC.isLoaded() || !MagicNpcsConfig.SCHOOLS_ENABLED.get()) {
             return;
         }

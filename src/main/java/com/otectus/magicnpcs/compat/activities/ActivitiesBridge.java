@@ -3,10 +3,14 @@ package com.otectus.magicnpcs.compat.activities;
 import com.otectus.magicnpcs.MagicNpcs;
 import com.otectus.magicnpcs.compat.BridgeStatus;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
+import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
 import com.otectus.magicnpcs.core.caster.ActionLease;
+import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import com.otectus.magicnpcs.core.runtime.ServerContext;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraftforge.fml.ModList;
 
 import java.lang.invoke.MethodHandle;
@@ -15,16 +19,26 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Isolated P1 external schedule provider bridge for MCA: Activities (0.1.0+, modId
- * {@code mcaactivities}) (§9 R14, C03).
+ * Isolated P1 mutual schedule &amp; activity bridge for MCA: Activities (0.1.0+, modId
+ * {@code mcaactivities}) (§9 R14, C03, SE-011, XM-007).
  *
- * <p>Registers one deduplicated {@code ExternalScheduleProvider} once the Activities backend is
- * available (in {@code FMLLoadCompleteEvent} or {@code ServerStartingEvent}, avoiding the parallel
- * {@code FMLCommonSetupEvent} race). Returns {@code Optional.of("message.magicnpcs.busy.training")}
- * only while the resident holds an active field care or instruction lease, with zero side effects.
+ * <p>Bidirectional coordination:
+ * <ul>
+ *   <li><b>Outbound:</b> registers one deduplicated {@code ExternalScheduleProvider} once the
+ *       Activities backend is available (in {@code FMLLoadCompleteEvent} or
+ *       {@code ServerAboutToStartEvent}), reporting busy while the resident holds an active
+ *       casting, field care, or instruction lease or is channelling. Alongside the provider,
+ *       {@link NpcActivityMarkers} publishes {@code magicnpcs:busy} and {@code magicnpcs:casting}
+ *       in {@code PersistentData} for zero-dependency sibling checks.</li>
+ *   <li><b>Inbound:</b> checks both {@code mcaactivities:active} in {@code PersistentData} and
+ *       {@code McaActivitiesApi.isEntityInActivity(UUID)} via {@link HostPolicyHooks.ActivitiesHook}
+ *       so Magic NPCs training and calm support yield cleanly to active Activities sessions without
+ *       blocking emergency combat defense or fire self-extinguish.</li>
+ * </ul>
  */
 public final class ActivitiesBridge {
 
@@ -33,8 +47,10 @@ public final class ActivitiesBridge {
     private static final String BACKEND_CLASS = "dev.otectus.mcaactivities.api.McaActivitiesApi$Backend";
     private static final String PROVIDER_CLASS = "dev.otectus.mcaactivities.api.McaActivitiesApi$ExternalScheduleProvider";
     private static final String BUSY_KEY = "message.magicnpcs.busy.training";
+    private static final String BUSY_CASTING_KEY = "message.magicnpcs.busy.casting";
 
     private static final AtomicBoolean PROVIDER_REGISTERED = new AtomicBoolean(false);
+    private static final AtomicBoolean QUERY_ERROR_LOGGED = new AtomicBoolean(false);
     private static Binding cachedBinding;
 
     public record Binding(
@@ -43,7 +59,8 @@ public final class ActivitiesBridge {
             Class<?> providerInterface,
             MethodHandle mhIsAvailable,
             MethodHandle mhGet,
-            MethodHandle mhRegisterExternalScheduleProvider
+            MethodHandle mhRegisterExternalScheduleProvider,
+            MethodHandle mhIsEntityInActivity
     ) {
         public static Binding probe(ClassLoader loader) {
             try {
@@ -60,13 +77,23 @@ public final class ActivitiesBridge {
                         || !backend.isAssignableFrom(mGet.getReturnType())
                         || mBusy.getReturnType() != Optional.class) {
                     return new Binding(false, "unexpected McaActivitiesApi signatures",
-                            null, null, null, null);
+                            null, null, null, null, null);
+                }
+                // Mutual inbound query (present in 0.1.0+; tolerated as null if an older build lacks it).
+                MethodHandle mhInActivity = null;
+                try {
+                    Method mInActivity = api.getMethod("isEntityInActivity", UUID.class);
+                    if (mInActivity.getReturnType() == boolean.class) {
+                        mhInActivity = lookup.unreflect(mInActivity);
+                    }
+                } catch (NoSuchMethodException ignored) {
+                    // PersistentData marker mcaactivities:active still handles inbound checks.
                 }
                 return new Binding(true, "", provider,
-                        lookup.unreflect(mAvail), lookup.unreflect(mGet), lookup.unreflect(mReg));
+                        lookup.unreflect(mAvail), lookup.unreflect(mGet), lookup.unreflect(mReg), mhInActivity);
             } catch (Throwable t) {
                 return new Binding(false, t.getClass().getSimpleName() + ": " + t.getMessage(),
-                        null, null, null, null);
+                        null, null, null, null, null);
             }
         }
     }
@@ -74,6 +101,7 @@ public final class ActivitiesBridge {
     private ActivitiesBridge() {}
 
     public static void init() {
+        HostPolicyHooks.setActivitiesHook(ActivitiesBridge::isEntityInActivity);
         if (!ModList.get().isLoaded(MOD_ID)) {
             BridgeStatus.register(new BridgeStatus(
                     MOD_ID, "MCA: Activities", BridgeStatus.State.ABSENT, "", Set.of(), ""));
@@ -129,20 +157,71 @@ public final class ActivitiesBridge {
         }
     }
 
+    /**
+     * Inbound check: true if {@code entity} is currently participating in an MCA: Activities
+     * session via either the shared {@code mcaactivities:active} {@code PersistentData} marker or
+     * {@code McaActivitiesApi.isEntityInActivity(UUID)}. Never allocates {@code ForgeData}.
+     */
+    public static boolean isEntityInActivity(LivingEntity entity) {
+        return isEntityInActivity(cachedBinding, entity);
+    }
+
+    static boolean isEntityInActivity(Binding binding, LivingEntity entity) {
+        if (entity == null || !MagicNpcsConfig.integrationActivitiesEnabled()) {
+            return false;
+        }
+        if (NpcActivityMarkers.isInMcaActivity(entity)) {
+            return true;
+        }
+        return isEntityInActivityViaApi(binding, entity.getUUID());
+    }
+
+    static boolean isEntityInActivityViaApi(Binding binding, UUID entityId) {
+        if (binding == null || !binding.operational() || binding.mhIsEntityInActivity() == null || entityId == null) {
+            return false;
+        }
+        try {
+            return (boolean) binding.mhIsEntityInActivity().invoke(entityId);
+        } catch (Throwable t) {
+            if (QUERY_ERROR_LOGGED.compareAndSet(false, true)) {
+                MagicNpcs.LOGGER.warn("[magicnpcs] MCA: Activities isEntityInActivity check failed: {}", t.toString());
+            }
+            return false;
+        }
+    }
+
     private static Optional<String> queryBusyReason(Object entityObj) {
         if (!MagicNpcsConfig.integrationActivitiesEnabled() || !(entityObj instanceof LivingEntity living)) {
             return Optional.empty();
         }
-        ServerContext ctx = ServerContext.current();
-        if (ctx == null) {
-            return Optional.empty();
+        if (NpcActivityMarkers.isCasting(living)) {
+            return Optional.of(BUSY_CASTING_KEY);
         }
-        long now = ctx.overworldGameTime();
-        boolean busy = ctx.leases().isBusyWith(living.getUUID(), now,
-                ActionLease.OwnerKind.FIELD_CARE,
-                ActionLease.OwnerKind.INSTRUCTION_TEACHER,
-                ActionLease.OwnerKind.INSTRUCTION_PUPIL);
-        return busy ? Optional.of(BUSY_KEY) : Optional.empty();
+        if (living instanceof Mob mob) {
+            ManagedCasterState st = ManagedCasterState.peek(mob);
+            if (st != null && st.channelling()) {
+                return Optional.of(BUSY_CASTING_KEY);
+            }
+        }
+        ServerContext ctx = ServerContext.current();
+        if (ctx != null) {
+            long now = ctx.overworldGameTime();
+            if (ctx.leases().isBusyWith(living.getUUID(), now,
+                    ActionLease.OwnerKind.AI_CAST,
+                    ActionLease.OwnerKind.DETACHED_CAST)) {
+                return Optional.of(BUSY_CASTING_KEY);
+            }
+            if (ctx.leases().isBusyWith(living.getUUID(), now,
+                    ActionLease.OwnerKind.FIELD_CARE,
+                    ActionLease.OwnerKind.INSTRUCTION_TEACHER,
+                    ActionLease.OwnerKind.INSTRUCTION_PUPIL)) {
+                return Optional.of(BUSY_KEY);
+            }
+        }
+        if (NpcActivityMarkers.isBusy(living)) {
+            return Optional.of(BUSY_KEY);
+        }
+        return Optional.empty();
     }
 
     public static void refreshStatus() {
@@ -161,7 +240,7 @@ public final class ActivitiesBridge {
             BridgeStatus.register(new BridgeStatus(
                     MOD_ID, "MCA: Activities",
                     PROVIDER_REGISTERED.get() ? BridgeStatus.State.ACTIVE : BridgeStatus.State.DEGRADED,
-                    ver, Set.of("external_schedule_provider"),
+                    ver, Set.of("external_schedule_provider", "activity_busy_check", "persistent_markers"),
                     PROVIDER_REGISTERED.get() ? "" : "awaiting backend availability"));
         }
     }

@@ -125,6 +125,7 @@
   "message.magicnpcs.short.study": "Find a lectern or enchanting table. Bring a book and one lapis lazuli.",
   "message.magicnpcs.owner": "Only this recruit's commander can change their training.",
   "message.magicnpcs.busy.training": "In the middle of field training",
+  "message.magicnpcs.busy.casting": "In the middle of casting a spell",
   "message.magicnpcs.already_known": "You already know this lesson.",
   "message.magicnpcs.authored_restricted": "This NPC's pack setup cannot be changed with a Tome.",
   "message.magicnpcs.focus_missing": "This helper needs a spell focus in hand to cast.",
