@@ -1,9 +1,16 @@
 package com.otectus.magicnpcs.compat.easynpc;
 
 import com.otectus.magicnpcs.MagicNpcs;
+import com.otectus.magicnpcs.compat.BridgeStatus;
 import com.otectus.magicnpcs.compat.EasyNpcConfigUiCompat;
 import com.otectus.magicnpcs.compat.IronsCompat;
+import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.fml.ModList;
+
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Registers the Easy NPC integration. Referenced ONLY inside the {@code EasyNpcCompat.isLoaded()}
@@ -17,6 +24,10 @@ import com.otectus.magicnpcs.core.adapter.NpcAdapters;
  */
 public final class EasyNpcIntegration {
 
+    /** Neutral objective identifier shared with diagnostics without loading {@code integration.irons}. */
+    public static final ResourceLocation CAST_SPELL_OBJECTIVE_ID =
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "cast_spell");
+
     private static boolean castingHooksInstalled;
 
     private EasyNpcIntegration() {}
@@ -28,6 +39,7 @@ public final class EasyNpcIntegration {
             EasyNpcCastingIntegration.init();
             castingHooksInstalled = true;
         }
+        refreshStatus();
         // Say which Easy NPC modules are actually installed. Core and the configuration UI are
         // separate mods since Easy NPC 6.1.0, and "I cannot configure my NPC" almost always means the
         // UI module is missing — an answer that should not require reading a mod list.
@@ -35,6 +47,22 @@ public final class EasyNpcIntegration {
                         + "targeting). Configuration UI module: {}. Casting hooks: {}.",
                 EasyNpcConfigUiCompat.isLoaded() ? "present" : "absent (core-only install)",
                 castingHooksInstalled ? "active" : "inactive (Iron's Spellbooks not detected)");
+    }
+
+    public static void refreshStatus() {
+        String ver = ModList.get().getModContainerById("easy_npc")
+                .map(c -> c.getModInfo().getVersion().toString()).orElse("unknown");
+        boolean enabled = !MagicNpcsConfig.SPEC.isLoaded() || MagicNpcsConfig.EASYNPC_INTEGRATION_ENABLED.get();
+        Set<String> caps = new LinkedHashSet<>(Set.of("ownership", "factions", "level_scaling", "navigation"));
+        if (EasyNpcConfigUiCompat.isLoaded()) {
+            caps.add("config_ui");
+        }
+        if (castingHooksInstalled) {
+            caps.add("spell_objective");
+        }
+        BridgeStatus.register(new BridgeStatus("easy_npc", "Easy NPC",
+                enabled ? BridgeStatus.State.ACTIVE : BridgeStatus.State.DISABLED,
+                ver, caps, enabled ? "" : "easynpc.enabled is false"));
     }
 
     /**

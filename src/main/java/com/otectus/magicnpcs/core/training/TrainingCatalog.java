@@ -177,12 +177,12 @@ public final class TrainingCatalog {
         ResidentRole role = roleForProfession(professionId);
         if (role != null) {
             raw.addAll(role.subjects());
-        } else if (new ResourceLocation("minecraft", "fletcher").equals(professionId)) {
+        } else if (ResourceLocation.fromNamespaceAndPath("minecraft", "fletcher").equals(professionId)) {
             raw.addAll(ResidentRole.vanillaFletcherSubjects());
         }
         // §8 R11: an armory lets the two smiths (toolsmith / weaponsmith) also teach Wait for an opening.
-        if (hasArmory && (new ResourceLocation("minecraft", "toolsmith").equals(professionId)
-                || new ResourceLocation("minecraft", "weaponsmith").equals(professionId))) {
+        if (hasArmory && (ResourceLocation.fromNamespaceAndPath("minecraft", "toolsmith").equals(professionId)
+                || ResourceLocation.fromNamespaceAndPath("minecraft", "weaponsmith").equals(professionId))) {
             ResourceLocation clearShot = LessonAction.CLEAR_SHOT.builtInLessonId();
             if (!raw.contains(clearShot)) {
                 raw.add(clearShot);

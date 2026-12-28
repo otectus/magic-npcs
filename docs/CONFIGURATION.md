@@ -1,18 +1,19 @@
 # Configuration
 
-Magic NPCs splits its settings across two TOML files so per-world gameplay balance stays cleanly separate from installation-wide modpack toggles:
+Magic NPCs splits its settings across three TOML files so per-world gameplay balance, installation-wide modpack toggles, and client UI preferences stay cleanly separate:
 
 | Config | File location | Scope | When changes take effect |
 |---|---|---|---|
-| **Common** | `config/magicnpcs-common.toml` | Installation-wide (all worlds) | Restart for `[compat]` namespace toggles; immediately on reload for `debugLogging` and `[customnpcs]` flags. |
+| **Common** | `config/magicnpcs-common.toml` | Installation-wide (all worlds) | Live on config reload for bridge flags and `debugLogging`; `[compat]` namespace toggles also reconcile loaded mobs. |
 | **Server** | `<world>/serverconfig/magicnpcs-server.toml` | Per world, auto-synced to clients on login | Live on config reload (and `/reload`), triggering world-wide caster reconciliation. |
+| **Client** | `config/magicnpcs-client.toml` | Local client only | Immediately when opening the School Tome UI. |
 
 ### Shipping server defaults in a modpack
 
 - Ship `config/magicnpcs-common.toml` directly in `config/`.
-- Because `magicnpcs-server.toml` lives inside each save folder (`saves/<world>/serverconfig/` in single-player or `<level-name>/serverconfig/` on dedicated servers), place your modpack defaults in **`defaultconfigs/magicnpcs-server.toml`**. Forge copies that file into every newly created world (existing saves are not overwritten retroactively).
+- Because `magicnpcs-server.toml` lives inside each save folder (`saves/<world>/serverconfig/` in single-player or `<level-name>/serverconfig/` on dedicated servers), place your modpack defaults in **`defaultconfigs/magicnpcs-server.toml`**. NeoForge copies that file into every newly created world (existing saves are not overwritten retroactively).
 
-> **Legacy fallback keys:** `[compat]` toggles and `general.debugLogging` in `magicnpcs-server.toml` are deprecated; if still set there, they are OR-ed with `magicnpcs-common.toml` and logged as a warning. Move them to `config/magicnpcs-common.toml`.
+> **Legacy fallback keys:** `[compat]` toggles and `general.debugLogging` in `magicnpcs-server.toml` are deprecated; if still set there, they are OR-ed with `magicnpcs-common.toml` and logged as a warning — except `compat.mca`, where an explicit `compat.mca = false` in `config/magicnpcs-common.toml` always wins over a deprecated server-side `true`. Move all deprecated keys to `config/magicnpcs-common.toml`.
 
 ---
 
@@ -26,18 +27,36 @@ Magic NPCs splits its settings across two TOML files so per-world gameplay balan
 
 ### `[compat]`
 
-Each key gates whether datapack (or shipped) loadouts targeting that mod's entity-type namespace apply. All default `false` for modpack safety. Magic NPCs logs a warning at load time if a mod is installed while its toggle is `false`.
+Each key gates whether datapack (or shipped) loadouts targeting that mod's entity-type namespace apply. All except `mca` default `false` for modpack safety. Magic NPCs logs a warning at load time if a mod is installed while its toggle is `false`.
 
 | Option | Namespace gated | Default | Notes |
 |---|---|---|---|
 | `guardvillagers` | `guardvillagers` | `false` | Gates the shipped `guardvillagers:guard` loadout and custom Guard Villagers loadouts. |
-| `mca` | `mca` | `false` | MCA Reborn shares `mca:male` / `mca:female` across all roles; enabling makes all of them use matching loadouts. |
+| `mca` | `mca` | `true` | Enables curated MCA Reborn resident profiles, village training, and role-scoped loadouts (`mca.allowUnscopedLoadouts` gates unscoped generic `mca:*` loadouts). |
 | `minecolonies` | `minecolonies` | `false` | Citizens use Colony AI; prefer enabling only for raiders. |
 | `easynpc` | `easy_npc` | `false` | Admits loadouts on `easy_npc:*` types. Also set `[easynpc].enabled = true` in server config to let Easy NPCs cast. |
 | `customnpcs` | `customnpcs` | `false` | Admits loadouts on `customnpcs:*` types. Authored NPCs; opt in deliberately. |
 | `humancompanions` | `humancompanions` | `false` | Admits loadouts on `humancompanions:*` types. |
 | `morevillagers` | `morevillagers` | `false` | Admits loadouts on `morevillagers:*` types. |
 | `villagersplus` | `villagersplus` | `false` | Admits loadouts on `villagersplus:*` types. |
+
+### `[mca]`
+
+| Option | Default | Type | Effect |
+|---|---|---|---|
+| `allowUnscopedLoadouts` | `false` | Boolean | Allows generic profession-less and role-unscoped `mca:male_villager` / `mca:female_villager` datapack loadouts. When `false`, explicit MCA loadouts must scope by `profession` or a positive `magicnpcs:role/*` `npc_traits` predicate. |
+
+### `[integration]`
+
+Independent installation-wide switches for optional MCA companion mod bridges (all default `true`; dormant when the corresponding mod is absent):
+
+| Option | Default | Type | Effect |
+|---|---|---|---|
+| `conversations` | `true` | Boolean | Enables the **MCA: Conversations** client-side teaching hint dialogue option when installed. |
+| `mobCompatibility` | `true` | Boolean | Enables **MCA: Mob Compatibility** proxy, surrender, and redemption coordination when installed. |
+| `crime` | `true` | Boolean | Enables **MCA: Crime** custody and restraint coordination when installed. |
+| `kingdoms` | `true` | Boolean | Enables **MCA: Kingdoms** settlement authority checks for governed guards and `/magicnpcs commission` mage commissioning when installed. |
+| `activities` | `true` | Boolean | Enables external schedule-provider coordination when a compatible schedule provider is present. |
 
 ### `[customnpcs]`
 
@@ -74,6 +93,7 @@ Each key gates whether datapack (or shipped) loadouts targeting that mod's entit
 | `decisionIntervalTicks` | `10` | `1`–`200` | Minimum ticks between combat spell-selection checks (`20` ticks = 1 second). |
 | `castChance` | `1.0` | `0.0`–`1.0` | Default probability that a caster actually casts when a spell is selected. Overridden per spell by `cast_chance`. |
 | `minCooldownTicks` | `20` | `0`–`1200` | Hard minimum floor in ticks applied to all spell cooldowns, including explicit per-spell `cooldown` values. |
+| `globalCastCooldownTicks` | `0` | `0`–`1200` | Optional shared per-caster recovery floor in ticks after **any** accepted cast before that caster may cast a different spell (`0` = disabled; overridden by per-loadout or per-phase `global_cast_cooldown`). |
 | `supportHealthThreshold` | `0.5` | `0.0`–`1.0` | Health fraction below which an NPC self-casts `support` spells (when not overridden by a self-health `condition`). |
 | `supportOutOfCombat` | `true` | Boolean | Allows wounded casters to self-cast `support` spells without a hostile target. |
 | `supportOutOfCombatIntervalTicks` | `100` | `20`–`2400` | Ticks between out-of-combat `support` checks. |
@@ -147,6 +167,24 @@ Each key gates whether datapack (or shipped) loadouts targeting that mod's entit
 | `useObjective` | `true` | Boolean | Allows Easy NPC's `magicnpcs:cast_spell` custom objective to attach the reconciled casting goal. |
 | `respectFactions` | `true` | Boolean | Protects same-faction Easy NPCs from attack casts unless their faction marks the target hostile. |
 
+### `[mca]`
+
+| Option | Default | Type | Effect |
+|---|---|---|---|
+| `allowUnscopedLoadouts` | `false` | Boolean | Allows generic profession-less and role-unscoped `mca:male_villager` / `mca:female_villager` datapack loadouts. When `false`, explicit MCA loadouts must scope by `profession` or a positive `magicnpcs:role/*` `npc_traits` predicate. |
+
+### `[integration]`
+
+Independent installation-wide switches for optional MCA companion mod bridges (all default `true`; dormant when the corresponding mod is absent):
+
+| Option | Default | Type | Effect |
+|---|---|---|---|
+| `conversations` | `true` | Boolean | Enables the **MCA: Conversations** client-side teaching hint dialogue option when installed. |
+| `mobCompatibility` | `true` | Boolean | Enables **MCA: Mob Compatibility** proxy, surrender, and redemption coordination when installed. |
+| `crime` | `true` | Boolean | Enables **MCA: Crime** custody and restraint coordination when installed. |
+| `kingdoms` | `true` | Boolean | Enables **MCA: Kingdoms** settlement authority checks for governed guards and `/magicnpcs commission` mage commissioning when installed. |
+| `activities` | `true` | Boolean | Enables external schedule-provider coordination when a compatible schedule provider is present. |
+
 ### `[customnpcs]`
 
 | Option | Default | Range / Type | Effect |
@@ -186,7 +224,7 @@ Contains deprecated fallback copies of `guardvillagers`, `mca`, `minecolonies`, 
 | `maxSpellLevel` | `3` | `1`–`10` | Maximum spell level for generated school spells. |
 | `spellsPerSchool` | `4` | `1`–`32` | Number of spells sampled per school caster. |
 | `includeSupportSpells` | `true` | Boolean | Includes `support` spells in generated school pools. |
-| `supportSpellIds` | 18 healing/buff/defensive Iron's spell IDs | List of resource IDs | Explicit spell IDs classified as `support` in school pools (before keyword matching). |
+| `supportSpellIds` | 14 safe healing/buff/defensive Iron's spell IDs | List of resource IDs | Explicit spell IDs classified as `support` in school pools (excluding movement/immobilizing hazard spells). |
 | `allowedCastTypes` | `["INSTANT", "LONG"]` | `INSTANT`, `LONG`, `CONTINUOUS` | Cast types permitted in generated school pools. |
 | `weightingMode` | `"INVERSE_RARITY"` | `UNIFORM` / `INVERSE_RARITY` | How spells in a school pool are weighted for sampling and casting. |
 | `attackMaxRange` | `20.0` | `1.0`–`128.0` | `max_range` assigned to generated school `attack` spells. |
@@ -266,7 +304,7 @@ Contains deprecated fallback copies of `guardvillagers`, `mca`, `minecolonies`, 
 | `neighborAid` | `true` | Boolean | Allows adult MCA helpers to aid co-residents, family, and opted-in friends. |
 | `socialFeedback` | `true` | Boolean | Grants bounded MCA heart/mood responses on first eligible magical instruction and neighbor rescue. |
 | `buildingBenefits` | `true` | Boolean | Applies completed MCA Library, Armory, and Infirmary bonuses. |
-| `friendThreshold` | `-1` | `-1` or `1`–`1000` | Overrides MCA's `heartsToBeConsideredAsFriend` (`-1` inherits MCA's value). |
+| `friendThreshold` | `-1` | `-1`–`1000` (`-1` inherits, `1`–`1000` overrides) | Overrides MCA's `heartsToBeConsideredAsFriend` (`-1` inherits MCA's value). |
 | `minTeachingMood` | `-10` | `-100`–`100` | Minimum MCA mood value required to offer lessons (lifesaving care still runs). |
 | `lessonHearts` | `2` | `0`–`3` | Hearts awarded on a player's first newly learned magical subject from an MCA teacher (`0` disables). |
 | `rescueMood` | `1` | `0`–`2` | Mood awarded on a helper's first verified neighbor rescue in 24,000 ticks (`0` disables). |
@@ -278,20 +316,28 @@ Contains deprecated fallback copies of `guardvillagers`, `mca`, `minecolonies`, 
 | `discoverPerTick` | `256` | `16`–`2048` | Maximum loaded eligible mobs refreshed per server tick during 100-tick staggered discovery. |
 | `aidScansPerTick` | `16` | `1`–`128` | Maximum new ally/neighbor aid scans started per server tick (separate from mandatory release safety checks). |
 
-## Common Config Additions (`config/magicnpcs-common.toml`, 0.9.2)
+### `[kingdoms]` *(Server Config, added 1.0.0)*
 
-- **`[compat].mca`**: Defaults **`true`** on fresh installs (existing `false` is preserved as a hard opt-out; a deprecated server-side `compat.mca = true` never overrides common `false`).
-- **`[mca].allowUnscopedLoadouts`** (default `false`): Generic `mca:male_villager` / `mca:female_villager` datapack loadouts without a `profession` or positive `npc_traits` role scope require this toggle.
-- **`[integration]`**: Independent toggles (all default `true`) for `conversations`, `mobCompatibility`, `crime`, `kingdoms`, and `activities`.
+Optional **MCA: Kingdoms** settlement mage commissioning (active only when `mcakingdoms` is installed and `integration.kingdoms = true` in `magicnpcs-common.toml`):
 
-## Client Config (`config/magicnpcs-client.toml`, added 0.9.2)
+| Option | Default | Range / Type | Effect |
+|---|---|---|---|
+| `mageCommissioningEnabled` | `true` | Boolean | Enables `/magicnpcs commission <school>` and `/magicnpcs commission <targets> <school>` for authorized settlement leaders. |
+| `requiredAuthority` | `"MILITARY_SITES"` | `MILITARY_SITES`, `LOCAL`, `REALM` | Minimum `SettlementAuthorityView` authority required to commission guards or owned recruits. |
+| `allowedRoles` | `[]` | List of role names | Optional whitelist of `actingRole` strings (e.g. `"MONARCH"`, `"MARSHAL"`); empty permits any role meeting `requiredAuthority`. |
+| `allowedMageSchools` | `[]` | List of resource IDs | Optional school whitelist for commissioning; empty inherits `schools.allowedSchools`. |
+| `costItem` | `"minecraft:emerald"` | Item resource ID | Item consumed per commissioned unit (waived in Creative or when `costCount = 0`). |
+| `costCount` | `8` | `0`–`64` | Number of `costItem` units required per commissioned unit (`0` = free). |
+| `minRecruitRank` | `0` | `0`–`100` | Minimum Villager Recruit XP level required for settlement mage commissioning. |
+
+## Client Config (`config/magicnpcs-client.toml`)
 
 Client-only presentation and accessibility preferences (never govern server outcomes):
 
 | Option | Default | Range / Type | Effect |
 |---|---|---|---|
 | `presentation.compact` | `false` | Boolean | Forces the single-column compact School Tome layout. |
-| `presentation.highContrast` | `false` | Boolean | Uses a high-contrast dark/white School Tome palette. |
-| `presentation.reducedMotion` | `false` | Boolean | Replaces animated progress dots with static text. |
-| `presentation.showHints` | `true` | Boolean | Displays introductory helper hints on the Field notes page. |
-| `presentation.volume` | `0.5` | `0.0`–`1.0` | Local School Tome UI sound volume scalar. |
+| `presentation.highContrast` | `false` | Boolean | Uses high-contrast ink and borders in the School Tome screen. |
+| `presentation.reducedMotion` | `false` | Boolean | Replaces decorative world particles, animated progress dots, and motion cues with text feedback. |
+| `presentation.showHints` | `true` | Boolean | Displays beginner guidance hints inside the School Tome. |
+| `presentation.volume` | `0.5` | `0.0`–`1.0` | Scalar applied to local Tome and field-feedback sounds (`0.5` = `1.0x` default volume, `0.0` = silent, `1.0` = `2.0x`). |

@@ -95,7 +95,7 @@ public final class TrainingReloadListener extends SimplePreparableReloadListener
             ResourceLocation fileLoc = entry.getKey();
             String path = fileLoc.getPath();
             String stem = path.substring(dir.length() + 1, path.length() - ".json".length());
-            ResourceLocation id = new ResourceLocation(fileLoc.getNamespace(), stem);
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(fileLoc.getNamespace(), stem);
             String packId = entry.getValue().sourcePackId();
             if (++count > limit) {
                 problems.add(new TrainingCatalog.CatalogProblem(dir, id, packId,

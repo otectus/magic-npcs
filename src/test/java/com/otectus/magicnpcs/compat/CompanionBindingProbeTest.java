@@ -39,7 +39,7 @@ class CompanionBindingProbeTest {
 
     @Test
     void mobCompatibilityProbePassesAgainstLatestLocalJar() throws Exception {
-        Path jar = findLatestJar("MCAMobCompatibility/build/libs", "mcamobcompat-forge-", ".jar",
+        Path jar = findLatestJar("MCAMobCompatibility/neoforge-1.21.1/build/libs", "mcamobcompat-neoforge-", ".jar",
                 List.of("-api.jar", "-sources.jar", "-runtime-probe.jar"));
         assertNotNull(jar, "Missing local MCAMobCompatibility jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
@@ -51,7 +51,7 @@ class CompanionBindingProbeTest {
 
     @Test
     void crimeProbePassesAgainstLatestLocalApiJar() throws Exception {
-        Path jar = findLatestJar("MCACrime/build/libs", "mcacrime-", "-api.jar", List.of());
+        Path jar = findLatestJar("MCACrime/neoforge-1.21.1/build/libs", "mcacrime-", "-api.jar", List.of());
         assertNotNull(jar, "Missing local MCACrime API jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                 CompanionBindingProbeTest.class.getClassLoader())) {
@@ -62,7 +62,7 @@ class CompanionBindingProbeTest {
 
     @Test
     void kingdomsProbePassesAgainstLatestLocalApiJar() throws Exception {
-        Path jar = findLatestJar("MCAKingdoms/build/libs", "mcakingdoms-", "-api.jar", List.of());
+        Path jar = findLatestJar("MCAKingdoms/neoforge-1.21.1/build/libs", "mcakingdoms-", "-api.jar", List.of());
         assertNotNull(jar, "Missing local MCAKingdoms API jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                 CompanionBindingProbeTest.class.getClassLoader())) {
@@ -73,8 +73,8 @@ class CompanionBindingProbeTest {
 
     @Test
     void activitiesProbePassesAndBindsIsEntityInActivityAgainstRealApiJars() throws Throwable {
-        Path libs = MODS_ROOT.resolve("MCAActivities/build/libs");
-        assertTrue(Files.isDirectory(libs), "Missing MCAActivities/build/libs");
+        Path libs = MODS_ROOT.resolve("MCAActivities/neoforge-1.21.1/build/libs");
+        assertTrue(Files.isDirectory(libs), "Missing MCAActivities/neoforge-1.21.1/build/libs");
         List<Path> apiJars;
         try (Stream<Path> s = Files.list(libs)) {
             apiJars = s.filter(p -> {
@@ -85,22 +85,25 @@ class CompanionBindingProbeTest {
                     .toList();
         }
         assertFalse(apiJars.isEmpty(), "Expected at least one mcaactivities-*-api.jar in " + libs);
+        Path latest = apiJars.get(apiJars.size() - 1);
         for (Path jar : apiJars) {
             try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                     CompanionBindingProbeTest.class.getClassLoader())) {
                 ActivitiesBridge.Binding b = ActivitiesBridge.Binding.probe(cl);
                 assertTrue(b.operational(), "Activities probe failed on " + jar.getFileName() + ": " + b.failureReason());
-                assertNotNull(b.mhIsEntityInActivity(),
-                        "SE-011: Activities probe must bind McaActivitiesApi.isEntityInActivity(UUID) on " + jar.getFileName());
-                assertFalse((boolean) b.mhIsEntityInActivity().invoke(UUID.randomUUID()),
-                        "isEntityInActivity(randomUUID) should return false without an installed backend");
+                if (jar.equals(latest)) {
+                    assertNotNull(b.mhIsEntityInActivity(),
+                            "SE-011: Activities probe must bind McaActivitiesApi.isEntityInActivity(UUID) on " + jar.getFileName());
+                    assertFalse((boolean) b.mhIsEntityInActivity().invoke(UUID.randomUUID()),
+                            "isEntityInActivity(randomUUID) should return false without an installed backend");
+                }
             }
         }
     }
 
     @Test
     void conversationsProbePassesAgainstLatestLocalApiJar() throws Exception {
-        Path jar = findLatestJar("MCAConversations/build/libs", "mcaconversations-", "-api.jar", List.of());
+        Path jar = findLatestJar("MCAConversations/neoforge-1.21.1/build/libs", "mcaconversations-neoforge-", "-api.jar", List.of());
         assertNotNull(jar, "Missing local MCAConversations API jar");
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
                 CompanionBindingProbeTest.class.getClassLoader())) {

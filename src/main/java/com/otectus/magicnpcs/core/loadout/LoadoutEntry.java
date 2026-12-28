@@ -33,7 +33,8 @@ public record LoadoutEntry(
         Double recipientHealthAtMost,
         Double allyRadius,
         ResidentTrigger residentTrigger,
-        Double selfThreshold
+        Double selfThreshold,
+        String phase
 ) {
     public enum Role { ATTACK, SUPPORT }
 
@@ -98,6 +99,21 @@ public record LoadoutEntry(
         requiredItems = requiredItems == null ? List.of() : List.copyOf(requiredItems);
         requiredHand = requiredHand == null ? HandRequirement.EITHER : requiredHand;
         residentTrigger = residentTrigger == null ? ResidentTrigger.ORDINARY : residentTrigger;
+        phase = (phase == null || phase.isBlank()) ? null : phase.trim();
+    }
+
+    /** 0.9.2 / 0.9.3 22-arg constructor (no phase tag). */
+    public LoadoutEntry(ResourceLocation spell, int level, int weight, double minRange, double maxRange,
+                        double safetyRadius, Role role, Double castChance, Integer cooldownTicks,
+                        Double cooldownMultiplier, Integer castTimeTicks, Double castTimeMultiplier,
+                        Integer windupTicks, CastCondition condition, boolean requireHeldItem,
+                        List<String> requiredItems, HandRequirement requiredHand, CastIntent recipient,
+                        Double recipientHealthAtMost, Double allyRadius, ResidentTrigger residentTrigger,
+                        Double selfThreshold) {
+        this(spell, level, weight, minRange, maxRange, safetyRadius, role, castChance, cooldownTicks,
+                cooldownMultiplier, castTimeTicks, castTimeMultiplier, windupTicks, condition,
+                requireHeldItem, requiredItems, requiredHand, recipient, recipientHealthAtMost, allyRadius,
+                residentTrigger, selfThreshold, null);
     }
 
     /** 0.9.1 constructor — keeps existing call sites source-compatible. */
@@ -144,6 +160,14 @@ public record LoadoutEntry(
         return new LoadoutEntry(spell, level, weight, minRange, maxRange, safetyRadius, role,
                 castChance, cooldownTicks, cooldownMultiplier, castTimeTicks, castTimeMultiplier,
                 windupTicks, condition, requireHeldItem, requiredItems, requiredHand,
-                newRecipient, recipientHealthAtMost, allyRadius, residentTrigger, selfThreshold);
+                newRecipient, recipientHealthAtMost, allyRadius, residentTrigger, selfThreshold, phase);
+    }
+
+    /** Return a copy bound to a declarative encounter phase id. */
+    public LoadoutEntry withPhase(String newPhase) {
+        return new LoadoutEntry(spell, level, weight, minRange, maxRange, safetyRadius, role,
+                castChance, cooldownTicks, cooldownMultiplier, castTimeTicks, castTimeMultiplier,
+                windupTicks, condition, requireHeldItem, requiredItems, requiredHand,
+                recipient, recipientHealthAtMost, allyRadius, residentTrigger, selfThreshold, newPhase);
     }
 }

@@ -19,22 +19,22 @@ public enum LessonAction {
             "put_out_flames", false, null, CastIntent.ALLY,
             0.0D, 5.0D, null, 200, null, null, null, true),
     SECOND_WIND(
-            "second_wind", true, new ResourceLocation("irons_spellbooks", "heal"), CastIntent.SELF,
+            "second_wind", true, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "heal"), CastIntent.SELF,
             0.0D, 0.0D, 0.40D, 600, null, null, null, false),
     BARK_GUARD(
-            "bark_guard", true, new ResourceLocation("irons_spellbooks", "oakskin"), CastIntent.SELF,
+            "bark_guard", true, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "oakskin"), CastIntent.SELF,
             0.0D, 0.0D, 0.75D, 1800, null, null, null, false),
     HELPING_HAND(
-            "helping_hand", true, new ResourceLocation("irons_spellbooks", "blessing_of_life"), CastIntent.ALLY,
+            "helping_hand", true, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "blessing_of_life"), CastIntent.ALLY,
             2.0D, 8.0D, 0.65D, 600, null, null, null, false),
     CLEAR_SHOT(
-            "clear_shot", true, new ResourceLocation("irons_spellbooks", "magic_missile"), CastIntent.ATTACK,
+            "clear_shot", true, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"), CastIntent.ATTACK,
             5.0D, 16.0D, null, 100, null, 10, 1.5D, false),
     MARK_THREAT(
-            "mark_threat", true, new ResourceLocation("irons_spellbooks", "guiding_bolt"), CastIntent.ATTACK,
+            "mark_threat", true, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "guiding_bolt"), CastIntent.ATTACK,
             5.0D, 18.0D, null, 240, null, 12, 1.5D, false),
     COLD_RETREAT(
-            "cold_retreat", true, new ResourceLocation("irons_spellbooks", "icicle"), CastIntent.ATTACK,
+            "cold_retreat", true, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "icicle"), CastIntent.ATTACK,
             4.0D, 12.0D, 0.60D, 140, null, 8, 1.5D, false);
 
     private final String id;
@@ -69,7 +69,7 @@ public enum LessonAction {
     }
 
     public String actionId() { return id; }
-    public ResourceLocation builtInLessonId() { return new ResourceLocation("magicnpcs", id); }
+    public ResourceLocation builtInLessonId() { return ResourceLocation.fromNamespaceAndPath("magicnpcs", id); }
     public boolean isMagical() { return magical; }
     public boolean isPractical() { return !magical; }
     public ResourceLocation defaultSpell() { return defaultSpell; }

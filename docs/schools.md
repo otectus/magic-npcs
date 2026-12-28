@@ -51,7 +51,8 @@ automatically.
    ```
 
    `/magicnpcs school` on its own prints this list rather than a syntax error, and `pool` takes no
-   targets.
+   targets. Bare school names (for example `fire`) normalize to `irons_spellbooks:<name>` in `set`
+   and `pool`.
    - `set @e[type=recruits:recruit,distance=..10] irons_spellbooks:fire` — reports a reason per NPC
      when a school can't be assigned, instead of a bare count
    - `info @e[...]` — show each target's assignment
@@ -66,11 +67,15 @@ automatically.
      back: `set` and `clear` both marked the NPC as player-decided and nothing removed that mark.
    - `pool [school]` — what a school's generated pool contains right now, and the exact filter that
      dropped each spell that didn't make it. Run this first when a reroll fails.
+   - **Settlement commissioning (MCA: Kingdoms):** When MCA: Kingdoms is installed and enabled,
+     survival players with settlement authority can commission eligible MCA guards, archers, and
+     owned Villager Recruits into an allowed school with `/magicnpcs commission <school>` (look at
+     the unit within 5 blocks) or `/magicnpcs commission <targets> <school>`. See [Commands](COMMANDS.md).
 3. **School Tome item** (`magicnpcs:school_tome`, in the Tools & Utilities creative
-   tab): **right-click an NPC to inspect it** — it reports the assigned school and which source is
-   actually driving the mob — and **sneak-right-click to cycle** to the next allowed school, skipping
-   any school whose pool is empty. Cycling past the last school clears the assignment (the same
-   sticky non-caster mark as the command), so "stop casting" stays reachable from the item.
+   tab): **right-click an NPC to open Inspect** — showing its assigned school, source, field lesson,
+   and status — and **sneak-right-click to jump to Teach** with the next allowed school (whose pool
+   is non-empty) pre-selected for preview and confirmation. Choosing **Stop casting** sets the same
+   sticky non-caster mark as `clear`, and **Use default** restores automatic resolution.
    Toggle with `schools.control.itemEnabled`.
 
    A school set this way is a **manual override**: it outranks any explicit loadout and survives
@@ -102,12 +107,17 @@ A school's pool is `SpellRegistry.getSpellsForSchool(school)` filtered, in this 
 | castable by a mob at all | *(built in)* | — |
 | rarity at the capped level | `maxRarity` | `RARE` |
 | spell level cap | `maxSpellLevel` | 3 |
-| support spells included | `includeSupportSpells` | true |
+| support spells included & safe | `includeSupportSpells` + `RecipientPolicy` | `true` (excludes hazard spells `shield`, `fang_ward`, `ice_block`, `frost_step`) |
 
-Up to `spellsPerSchool` are sampled (weighted by `weightingMode`). Spells in
-`supportSpellIds` (or whose name matches heal/cure/blessing/regen/haste/shield/ward/
-fortify) become SUPPORT (self-cast when hurt); the rest are ATTACK. Mana comes from
-`baseMaxMana` / `baseManaRegen` (then scaled by recruit rank, `manaMultiplier`, and difficulty).
+Up to `spellsPerSchool` are sampled deterministically via `StableSampler` using the NPC's persisted
+actor seed in `magicnpcs_field` (weighted by `weightingMode`), so unchanged reloads preserve the
+exact same spells, mana, and cooldowns. Reviewed support spells (`RecipientPolicy`) and IDs in
+`supportSpellIds` become SUPPORT (excluding placement/movement hazards and area fields without safe
+passive binding); the rest are ATTACK. Peaceful vanilla villagers (when `selfDefense = false`) and
+MCA civilians require at least one usable support spell (MCA civilians receive support spells only),
+while MCA guards and archers can fight via MCA's brain targeting and receive full school pools. Mana
+comes from `baseMaxMana` / `baseManaRegen` (then scaled by recruit/Easy NPC rank, `manaMultiplier`,
+and difficulty).
 
 **If a school yields nothing, it can never be assigned** — that is what "re-rolled schools for 0
 NPC(s)" used to mean, with no explanation. Two things make it visible now: the server log prints one

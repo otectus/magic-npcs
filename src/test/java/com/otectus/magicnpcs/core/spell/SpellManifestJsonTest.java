@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class SpellManifestJsonTest {
 
-    private static final ResourceLocation FILE = new ResourceLocation("traveloptics", "spells");
+    private static final ResourceLocation FILE = ResourceLocation.fromNamespaceAndPath("traveloptics", "spells");
 
     private static SpellManifestJson.Parsed parse(String json) {
         return SpellManifestJson.parse(FILE, JsonParser.parseString(json));
@@ -38,7 +38,7 @@ class SpellManifestJsonTest {
         assertEquals(2, parsed.entries().size());
         assertTrue(parsed.problems().isEmpty());
         SpellSupportResolver.ManifestEntry entry =
-                parsed.entries().get(new ResourceLocation("traveloptics", "tidal_lance"));
+                parsed.entries().get(ResourceLocation.fromNamespaceAndPath("traveloptics", "tidal_lance"));
         assertEquals(SpellCapability.TARGET_ENTITY, entry.capability());
         assertEquals(FILE, entry.fileId());
         assertEquals("traveloptics 1.2.0", entry.verifiedAgainst());

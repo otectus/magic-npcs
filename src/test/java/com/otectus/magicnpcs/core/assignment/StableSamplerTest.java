@@ -19,13 +19,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class StableSamplerTest {
 
-    private static final ResourceLocation HOLY = new ResourceLocation("irons_spellbooks", "holy");
-    private static final ResourceLocation CLERIC = new ResourceLocation("minecraft", "cleric");
-    private static final ResourceLocation HEAL = new ResourceLocation("irons_spellbooks", "heal");
-    private static final ResourceLocation BLESSING = new ResourceLocation("irons_spellbooks", "blessing_of_life");
-    private static final ResourceLocation GUIDING = new ResourceLocation("irons_spellbooks", "guiding_bolt");
-    private static final ResourceLocation SUNBEAM = new ResourceLocation("irons_spellbooks", "sunbeam");
-    private static final ResourceLocation WISP = new ResourceLocation("irons_spellbooks", "wisp");
+    private static final ResourceLocation HOLY = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "holy");
+    private static final ResourceLocation CLERIC = ResourceLocation.fromNamespaceAndPath("minecraft", "cleric");
+    private static final ResourceLocation HEAL = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "heal");
+    private static final ResourceLocation BLESSING = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "blessing_of_life");
+    private static final ResourceLocation GUIDING = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "guiding_bolt");
+    private static final ResourceLocation SUNBEAM = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "sunbeam");
+    private static final ResourceLocation WISP = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "wisp");
 
     private static List<StableSampler.Candidate> pool(int guidingWeight) {
         return List.of(

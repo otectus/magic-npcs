@@ -13,11 +13,11 @@ import com.otectus.magicnpcs.core.runtime.ServerContext;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.entity.EntityJoinLevelEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 import java.util.Set;
 
@@ -46,7 +46,7 @@ public final class McaIntegration {
         residentView = new McaResidentView(binding);
         HostPolicyHooks.setMcaHook(residentView);
         NpcAdapters.register(new McaAdapter(residentView));
-        MinecraftForge.EVENT_BUS.register(McaIntegration.class);
+        NeoForge.EVENT_BUS.register(McaIntegration.class);
 
         if (!binding.operational()) {
             BridgeStatus.register(new BridgeStatus(
@@ -93,7 +93,7 @@ public final class McaIntegration {
      */
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onEntityJoin(EntityJoinLevelEvent event) {
-        if (residentView == null || !residentView.isOperational()
+        if (residentView == null
                 || !(event.getLevel() instanceof ServerLevel sl)
                 || !(event.getEntity() instanceof Mob mob)) {
             return;
@@ -108,6 +108,9 @@ public final class McaIntegration {
                 ctx.leases().forceReleaseActor(mob.getUUID());
             }
             ManagedCasterState.forget(mob);
+            return;
+        }
+        if (!residentView.isOperational()) {
             return;
         }
 

@@ -1,14 +1,44 @@
 # Changelog
 
 All notable changes to Magic NPCs are documented here. Versions follow
-`MAJOR.MINOR.PATCH`; this is a pre-1.0 line.
+`MAJOR.MINOR.PATCH`.
 
-## [0.9.3] — 2026-12-23 — MCA 7.7.6+ compatibility, mutual Activities coordination, and manifest reload fixes
+## [1.0.0] — 2026-12-25 — Dual-Loader Parity (NeoForge 1.21.1 & Forge 1.20.1) & MCA: Kingdoms Commissioning
 
-A compatibility and reliability patch tightening MCA Reborn 7.7.1+ / 7.7.6+ support, adding
-bidirectional MCA: Activities coordination and zero-allocation activity markers, reconciling
-datapack spell manifests with immediate `/reload` cache invalidation, and fixing hostile MCA
-zombie villager targeting.
+First 1.0.0 stable release bringing full native **NeoForge 1.21.1 (Java 21)** and **Forge 1.20.1 (Java 17)** feature, schema, config, localization, add-on manifest, and runtime verification parity, incorporating the entire `0.9.4` casting stability, performance, phased-encounter, and verified add-on baseline plus optional **MCA: Kingdoms** settlement mage commissioning and balanced role samples.
+
+### Added
+
+- **Full `0.9.4` Stability, Performance, Phased Encounter & Add-on Parity on NeoForge 1.21.1.**
+  - Opt-in shared per-caster recovery floor (`balance.globalCastCooldownTicks` & per-loadout `global_cast_cooldown`, durable `sharedRec` in `magicnpcs_field`, enforced across AI and detached/scripted casts).
+  - Bounded opt-in casting telemetry (`/magicnpcs trace <on|off|status|recent|clear>`, atomic counters, 512-event ring buffer, 2,048-tick MSPT percentiles).
+  - Same-tick geometry-aware `LineOfFire.scanCached`, 4-tick intermediate channel corridor cadence (full check at admission and every `enterEffect()`), O(1) `EntityTickEvent.Post` fast path with cached goal reuse, conditional `SavedData.setDirty()` on mana changes, zero-alloc `NpcAdapters.resolve`, and per-spell runtime exception backoff (`[SPELL_ERROR_BACKOFF]`).
+  - First-class phased offensive encounters (`self_hp_at_or_above`, `target_hp_at_or_above`, `CONTRADICTORY_HP_RANGE` validation, optional declarative `"phases"` with `priority`, `once`, `hysteresis`, `cooldown_multiplier`, `global_cast_cooldown`, standalone sample `datapack_samples/11_phased_boss/` at `pack_format: 48`).
+  - Shipped Tier-3 empirically audited built-in add-on manifests (`BuiltinAddonManifests`, 401 spell rows across 12 add-ons; outranked by Tier-1 `capabilityOverrides` and Tier-2 datapack `spell_manifests/*.json`; unlisted spells remain `UNVERIFIED`).
+  - Actionable `/magicnpcs why`, `validate`, `loadout`, `config`, `spells`, `school pool`, and School Tome Inspect diagnostics (`[INVALID_SUPPORT_ROLE]` with 0.6→0.9.4 migration guidance, `[PHASE_INACTIVE]`, `[SHARED_COOLDOWN]`, `[SPELL_ERROR_BACKOFF]`, `[FILTERED_BY_CONFIG]`).
+  - Fixed `SpellAuditRun` `CAST`-mode dummy self-cancellation (`NoAI` removed from caster dummy) and namespace/mode-slugged report filenames.
+- **Optional MCA: Kingdoms Settlement Mage Commissioning (`/magicnpcs commission <targets> <school>`).**
+  - Uses live `SettlementAuthorityView` authority (`MILITARY_SITES`, `LOCAL`, `REALM`) and `[kingdoms]` server config to commission eligible MCA guards/archers and owned Villager Recruits into configured magic schools without bypassing MCA trust, live Recruit ownership, `allow_training`, edit locks, or custody checks.
+- **Balanced Runecraft & Standalone Role Sample (`datapack_samples/12_runecraft_roles/`, `pack_format: 48`).** Four ready-to-drop loadouts (`recruit_battlemage`, `mca_warden_pyromancer`, `mca_sentry_cryomancer`, `frontier_hedge_mage`).
+- **Automated Dual-Loader Parity Verification (`tools/check_loader_parity.py`).** Verifies config keys, localization keys, commands, data resources (singular 1.21.1 vs plural 1.20.1), all 12 built-in add-on manifests, 112 Iron's manifest rows, datapack schema classes, 12 samples, public API, unit tests, and GameTest coverage across Forge 1.20.1 and NeoForge 1.21.1.
+
+## [0.9.3] — 2026-12-23 — NeoForge 1.21.1 port, MCA 7.8.5+ compatibility, mutual Activities coordination, and manifest reload fixes
+
+Full native **NeoForge 1.21.1** (Java 21, ModDevGradle, NeoForge 21.1.x) port at feature,
+behavioral, visual, and integration parity with Forge 1.20.1 `0.9.3`, alongside the MCA Reborn,
+mutual MCA: Activities coordination, manifest reload invalidation, and zombie villager fixes.
+
+### NeoForge 1.21.1 Port
+
+- **Native NeoForge 1.21.1 Architecture & APIs:** Migrated to ModDevGradle (`2.0.149`), NeoForge `21.1.268`, Java 21, `META-INF/neoforge.mods.toml`, constructor-injected `(IEventBus, ModContainer)`, `NeoForge.EVENT_BUS`, `ModConfigSpec`, `DeferredRegister.Items` / `DeferredItem`, `CustomPacketPayload` + `StreamCodec` (`RegisterPayloadHandlersEvent` + `PacketDistributor` + dedicated `Dist.CLIENT` entrypoint `MagicNpcsClient` and neutral `TomeClientPayloadRouter`), `SavedData.Factory` with `HolderLookup.Provider`, `AdvancementHolder`, `Holder<Attribute>` / `Holder<MobEffect>`, `ServerTickEvent.Pre`/`.Post`, `EntityTickEvent.Post`, `LivingDamageEvent.Pre`, and 1.21.1 `Screen#renderBackground` layering (preventing double-blur).
+- **1.21.1 Datapack & Datagen Layout:** Migrated all datagen providers, generated data, bundled tags/structures, and all 10 `datapack_samples/` packs to Minecraft 1.21.1 singular datapack folders (`recipe/`, `advancement/`, `loot_table/`, `function/`, `tags/item/`, `tags/function/`, `structure/`), `pack_format: 48` (resource pack 34), `result.id` recipe schema, and `neoforge:conditions`.
+- **Full Optional Integration Parity on 1.21.1:**
+  - **Iron's Spells 'n Spellbooks:** Compiled against floor `1.21.1-3.15.0`, verified at runtime on `1.21.1-3.15.0` and `1.21.1-3.16.4` (111/111 manifest rows reconciled with 0 unregistered / 0 unlisted).
+  - **MCA Reborn:** Probed and verified against `7.8.5+1.21.1` (supporting both `neoforge.net.conczin.mca.` and `net.conczin.mca.`).
+  - **Villager Recruits:** Compiled and verified at runtime against `1.15.2` (NeoForge 1.21.1).
+  - **Easy NPC: Core:** Compiled against `7.11.0` and verified at runtime against both `7.11.0` and `7.24.0`.
+  - **CustomNPCs-Unofficial:** Compiled and verified on dedicated server against `1.21.1.20241226` (native `net.neoforged.bus.api.IEventBus` API bus, AI repair, and `MagicNPCs` script global).
+  - **Runecraft Companions:** Verified against NeoForge 1.21.1 builds of `mcamobcompat` (`0.4.5+1.21.1`), `mcacrime` (`1.0.6`), `mcakingdoms` (`0.6.2`), `mcaconversations` (`2.1.2+1.21.1`), and `mcaactivities` (`0.2.1`), plus singular `data/guidetome/tags/item/absorb_blocklist.json`.
 
 ### Added
 

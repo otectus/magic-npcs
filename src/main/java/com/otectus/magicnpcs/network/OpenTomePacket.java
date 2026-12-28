@@ -1,11 +1,15 @@
 package com.otectus.magicnpcs.network;
 
+import com.otectus.magicnpcs.MagicNpcs;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
 
 /**
- * Discriminator 0 (S2C): Opens or refreshes the School Tome screen with a server-issued context token
+ * S2C payload: Opens or refreshes the School Tome screen with a server-issued context token
  * and strictly bounded display DTO (§13 R06/R08).
  */
 public record OpenTomePacket(
@@ -16,7 +20,19 @@ public record OpenTomePacket(
         long expiresAtTick,
         long serverGameTime,
         TomeProtocol.TomeDto dto
-) {
+) implements CustomPacketPayload {
+
+    public static final Type<OpenTomePacket> TYPE =
+            new Type<>(ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "open_tome"));
+
+    public static final StreamCodec<FriendlyByteBuf, OpenTomePacket> STREAM_CODEC =
+            StreamCodec.ofMember(OpenTomePacket::encode, OpenTomePacket::decode);
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
+    }
+
     public void encode(FriendlyByteBuf buf) {
         buf.writeUUID(token);
         buf.writeBoolean(actorUuid != null);

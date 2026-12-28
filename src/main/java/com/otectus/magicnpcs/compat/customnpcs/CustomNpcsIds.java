@@ -93,7 +93,7 @@ public final class CustomNpcsIds {
     }
 
     private static ResourceLocation id(String[] table, String kind, int value) {
-        return new ResourceLocation(NAMESPACE, kind + "/" + name(table, kind, value));
+        return ResourceLocation.fromNamespaceAndPath(NAMESPACE, kind + "/" + name(table, kind, value));
     }
 
     private static String name(String[] table, String kind, int value) {

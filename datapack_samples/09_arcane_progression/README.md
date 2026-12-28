@@ -1,6 +1,6 @@
 # 09 — Arcane Progression
 
-A small progression questline built entirely from vanilla/Forge datapack surfaces, wired to Magic
+A small progression questline built entirely from vanilla/NeoForge datapack surfaces, wired to Magic
 NPCs' school system rather than its loadout schema. This is the only sample using functions,
 advancements, a loot table, and recipe overrides.
 
@@ -8,22 +8,22 @@ advancements, a loot table, and recipe overrides.
 
 | File | Type | Purpose |
 |---|---|---|
-| `data/minecraft/tags/functions/load.json` | Function tag | Adds `arcane_progression:load` to the vanilla `#minecraft:load` tag |
-| `data/arcane_progression/functions/load.mcfunction` | Function | Runs on world load and every `/reload`: adds a scoreboard objective and a team |
-| `data/arcane_progression/functions/give_starter_tome.mcfunction` | Function | Gives the caller a `magicnpcs:school_tome` |
-| `data/arcane_progression/functions/anoint_holy.mcfunction` | Function | For every nearby vanilla villager, calls `anoint_one_holy` |
-| `data/arcane_progression/functions/anoint_one_holy.mcfunction` | Function | Runs `/magicnpcs school set @s irons_spellbooks:holy` on one villager, then joins a team and sets a scoreboard value |
-| `data/arcane_progression/functions/release_from_order.mcfunction` | Function | Undoes the assignment with `/magicnpcs school auto` and removes the team/scoreboard state |
-| `data/arcane_progression/advancements/root.json` | Advancement | Root advancement, granted automatically via the `minecraft:tick` trigger |
-| `data/arcane_progression/advancements/carry_the_tome.json` | Advancement | Grants on picking up a School Tome (`minecraft:inventory_changed`); its reward runs `anoint_holy` |
-| `data/arcane_progression/loot_tables/chests/mage_cache.json` | Loot table | A chest table that can drop a School Tome |
+| `data/minecraft/tags/function/load.json` | Function tag | Adds `arcane_progression:load` to the vanilla `#minecraft:load` tag |
+| `data/arcane_progression/function/load.mcfunction` | Function | Runs on world load and every `/reload`: adds a scoreboard objective and a team |
+| `data/arcane_progression/function/give_starter_tome.mcfunction` | Function | Gives the caller a `magicnpcs:school_tome` |
+| `data/arcane_progression/function/anoint_holy.mcfunction` | Function | For every nearby vanilla villager, calls `anoint_one_holy` |
+| `data/arcane_progression/function/anoint_one_holy.mcfunction` | Function | Runs `/magicnpcs school set @s irons_spellbooks:holy` on one villager, then joins a team and sets a scoreboard value |
+| `data/arcane_progression/function/release_from_order.mcfunction` | Function | Undoes the assignment with `/magicnpcs school auto` and removes the team/scoreboard state |
+| `data/arcane_progression/advancement/root.json` | Advancement | Root advancement, granted automatically via the `minecraft:tick` trigger |
+| `data/arcane_progression/advancement/carry_the_tome.json` | Advancement | Grants on picking up a School Tome (`minecraft:inventory_changed`); its reward runs `anoint_holy` |
+| `data/arcane_progression/loot_table/chests/mage_cache.json` | Loot table | A chest table that can drop a School Tome |
 | `data/arcane_progression/spellcasters/tutorial_skeleton.json` | Loadout | A skeleton to test the above against, `caster_chance: 0.5` |
-| `data/magicnpcs/recipes/school_tome.json` | Recipe | Overrides the mod's shipped `magicnpcs:school_tome` recipe with an unconditional shaped recipe |
-| `data/magicnpcs/recipes/school_tome_irons.json` | Recipe | Overrides the mod's shipped `magicnpcs:school_tome_irons` recipe; still `forge:conditional` on Iron's being installed |
+| `data/magicnpcs/recipe/school_tome.json` | Recipe | Overrides the mod's shipped `magicnpcs:school_tome` recipe with an unconditional shaped recipe |
+| `data/magicnpcs/recipe/school_tome_irons.json` | Recipe | Overrides the mod's shipped `magicnpcs:school_tome_irons` recipe; gated via `neoforge:conditions` on Iron's being installed |
 
 ## What this teaches
 
-- **A function tag driving load-time setup.** `data/minecraft/tags/functions/load.json` adds
+- **A function tag driving load-time setup.** `data/minecraft/tags/function/load.json` adds
   `arcane_progression:load` to the vanilla `#minecraft:load` tag, so it runs automatically on
   world load and on every `/reload` — used here to (re-)create a scoreboard objective and a team,
   both idempotent no-ops on repeat.
@@ -38,11 +38,11 @@ advancements, a loot table, and recipe overrides.
   `magicnpcs:school_tome` and runs `anoint_holy` as its reward.
 - **A custom loot table.** `mage_cache.json` weights `magicnpcs:school_tome` against
   `minecraft:book` in one pool, with lapis/amethyst in a second — an ordinary loot table that just
-  happens to reference the mod's one item.
+  happens to reference the mod's School Tome item.
 - **Overriding both shipped School Tome recipes.** This pack ships files at the exact resource
   locations the mod uses for its two default recipes (`magicnpcs:school_tome`,
   `magicnpcs:school_tome_irons`), so a datapack replaces them outright. `school_tome_irons.json`
-  keeps the `forge:conditional` wrapper (gated on `irons_spellbooks` being loaded and its items
+  keeps the `neoforge:conditions` array (gated on `irons_spellbooks` being loaded and its items
   existing) since that recipe only makes sense with Iron's installed; `school_tome.json` here is
   an unconditional shaped recipe.
 - **Why the functions avoid modded entity selectors.** `anoint_holy.mcfunction` only ever selects

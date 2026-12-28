@@ -27,6 +27,7 @@ public final class MagicNpcsCommands {
 
         root.then(HelpCommand.node());
         root.then(TrainingCommand.node());
+        root.then(TraceCommand.node());
         if (IronsCompat.isLoaded()) {
             registerIronsCommands(root);
         }
@@ -43,7 +44,7 @@ public final class MagicNpcsCommands {
         root.then(SpellListCommand.node());
         root.then(ConfigCommand.node());
         root.then(ReconcileCommand.node());
-        boolean full = !MagicNpcsConfig.SPEC.isLoaded() || MagicNpcsConfig.SCHOOLS_COMMAND_ENABLED.get();
-        root.then(full ? SchoolCommand.node() : SchoolCommand.poolOnlyNode());
+        root.then(SchoolCommand.node());
+        root.then(CommissionCommand.node());
     }
 }

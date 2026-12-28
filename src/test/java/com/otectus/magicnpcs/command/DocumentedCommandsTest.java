@@ -72,14 +72,21 @@ class DocumentedCommandsTest {
             "training inspect",
             "training validate",
             "training stats",
-            "training unlock");
+            "training unlock",
+            "trace",
+            "trace on",
+            "trace off",
+            "trace status",
+            "trace recent",
+            "trace clear",
+            "commission");
 
     /**
      * Paths that need a subcommand to do anything. Documentation may still name them — every one of
      * them prints its usage since 0.6.2 — but a line that is offered as something to <em>run</em>
      * should be complete.
      */
-    private static final Set<String> HEADING_PATHS = Set.of("loadout", "school", "audit", "training");
+    private static final Set<String> HEADING_PATHS = Set.of("loadout", "school", "audit", "training", "trace");
 
     private static final List<String> DOCS = List.of(
             "README.md", "CURSEFORGE_DESCRIPTION.md", "CHANGELOG.md",

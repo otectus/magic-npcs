@@ -1,0 +1,43 @@
+{
+  "_comment": "Role-scoped MCA Reborn adult guard warden loadout (safe with mca.allowUnscopedLoadouts = false). Skipped cleanly if MCA Reborn is absent.",
+  "entity_type": "mca:male_villager",
+  "allow_training": true,
+  "pool_weight": 1,
+  "caster_chance": 0.3,
+  "max_mana": 120.0,
+  "mana_regen": 6.0,
+  "global_cast_cooldown": 45,
+  "conditions": {
+    "npc_traits": {
+      "all_of": [
+        "magicnpcs:resident/adult",
+        "magicnpcs:role/guard"
+      ]
+    }
+  },
+  "spells": [
+    {
+      "spell": "irons_spellbooks:guiding_bolt",
+      "level": 2,
+      "weight": 4,
+      "role": "attack",
+      "min_range": 4.0,
+      "max_range": 20.0,
+      "safety_radius": 1.8,
+      "windup": 10,
+      "cooldown": 120
+    },
+    {
+      "spell": "irons_spellbooks:oakskin",
+      "level": 1,
+      "weight": 2,
+      "role": "support",
+      "cooldown": 400,
+      "condition": {
+        "self_hp_below": 0.7,
+        "when_recently_hurt": true,
+        "recent_damage_window": 60
+      }
+    }
+  ]
+}

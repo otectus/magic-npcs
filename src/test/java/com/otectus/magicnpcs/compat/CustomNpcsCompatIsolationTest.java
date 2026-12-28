@@ -125,8 +125,8 @@ class CustomNpcsCompatIsolationTest {
 
     @Test
     void anIdOutsideTheTableIsNamedUnknownRatherThanGuessedAt() {
-        assertEquals(new ResourceLocation("customnpcs", "job/unknown_99"), CustomNpcsIds.job(99));
-        assertEquals(new ResourceLocation("customnpcs", "role/unknown_-1"), CustomNpcsIds.role(-1));
+        assertEquals(ResourceLocation.fromNamespaceAndPath("customnpcs", "job/unknown_99"), CustomNpcsIds.job(99));
+        assertEquals(ResourceLocation.fromNamespaceAndPath("customnpcs", "role/unknown_-1"), CustomNpcsIds.role(-1));
         assertEquals("unknown_99", CustomNpcsIds.jobName(99));
         assertEquals("unknown_99", CustomNpcsIds.roleName(99));
     }
@@ -148,7 +148,7 @@ class CustomNpcsCompatIsolationTest {
     private static void assertKind(String kind, String[] names,
                                    java.util.function.IntFunction<ResourceLocation> lookup) {
         for (int i = 0; i < names.length; i++) {
-            assertEquals(new ResourceLocation("customnpcs", kind + "/" + names[i]), lookup.apply(i),
+            assertEquals(ResourceLocation.fromNamespaceAndPath("customnpcs", kind + "/" + names[i]), lookup.apply(i),
                     kind + " id " + i);
         }
     }
@@ -169,7 +169,7 @@ class CustomNpcsCompatIsolationTest {
         assertSame(CustomNpcsCompat.Status.ABSENT, CustomNpcsCompat.status(),
                 "nothing has been attempted yet, so the bridge must read as absent");
 
-        CustomNpcsCompat.setDetectedVersionForTest("1.20.1.19990101");
+        CustomNpcsCompat.setDetectedVersionForTest("1.21.1.19990101");
         assertFalse(CustomNpcsCompat.SUPPORTED_VERSIONS.contains(CustomNpcsCompat.detectedVersion()),
                 "an unrecognised build must not pass the version gate — that is what makes it "
                         + CustomNpcsCompat.Status.PRESENT_UNSUPPORTED);

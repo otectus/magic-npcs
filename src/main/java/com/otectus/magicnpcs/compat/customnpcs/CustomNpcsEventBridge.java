@@ -4,8 +4,8 @@ import com.otectus.magicnpcs.MagicNpcs;
 import com.otectus.magicnpcs.compat.CustomNpcsCompat;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import net.minecraft.world.entity.Mob;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.bus.api.SubscribeEvent;
 import noppes.npcs.api.event.DialogEvent;
 import noppes.npcs.api.event.NpcEvent;
 

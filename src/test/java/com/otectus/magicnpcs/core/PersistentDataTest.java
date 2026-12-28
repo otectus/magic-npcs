@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SuppressWarnings("deprecation")
 class PersistentDataTest {
 
-    private static final ResourceLocation FIRE = new ResourceLocation("irons_spellbooks", "fire");
+    private static final ResourceLocation FIRE = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fire");
 
     @Test
     void readingAnUntouchedEntityWritesNothing() {

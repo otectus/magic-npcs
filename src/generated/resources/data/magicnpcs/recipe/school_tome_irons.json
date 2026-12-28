@@ -1,0 +1,43 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:and",
+      "values": [
+        {
+          "type": "neoforge:mod_loaded",
+          "modid": "irons_spellbooks"
+        },
+        {
+          "type": "neoforge:item_exists",
+          "item": "irons_spellbooks:arcane_essence"
+        },
+        {
+          "type": "neoforge:item_exists",
+          "item": "irons_spellbooks:blank_rune"
+        }
+      ]
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "b": {
+      "item": "minecraft:book"
+    },
+    "e": {
+      "item": "irons_spellbooks:arcane_essence"
+    },
+    "r": {
+      "item": "irons_spellbooks:blank_rune"
+    }
+  },
+  "pattern": [
+    " e ",
+    "rbr",
+    " e "
+  ],
+  "result": {
+    "count": 1,
+    "id": "magicnpcs:school_tome"
+  }
+}

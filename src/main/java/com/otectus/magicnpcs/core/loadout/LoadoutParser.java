@@ -147,12 +147,36 @@ public final class LoadoutParser {
 
         boolean defaultAllowTraining = SpellcasterLoadout.defaultAllowTraining(tier, entityType, resourceId);
         boolean allowTraining = getBoolean(json, LoadoutJson.ALLOW_TRAINING, defaultAllowTraining, "", problems);
+        Integer globalCastCooldown = null;
+        if (json.has(LoadoutJson.GLOBAL_CAST_COOLDOWN)) {
+            int rawGlobalCd = getInt(json, LoadoutJson.GLOBAL_CAST_COOLDOWN, 0, "", problems);
+            if (rawGlobalCd < 0) {
+                problems.add(LoadoutProblem.error("GLOBAL_CAST_COOLDOWN_NEGATIVE",
+                        "/" + LoadoutJson.GLOBAL_CAST_COOLDOWN,
+                        "global_cast_cooldown must be zero or greater (got " + rawGlobalCd + ")",
+                        "use 0 to disable or a positive tick count (20 ticks = 1s)"));
+            } else {
+                if (rawGlobalCd > SUSPICIOUS_COOLDOWN_TICKS) {
+                    problems.add(LoadoutProblem.warning("COOLDOWN_SUSPICIOUS",
+                            "/" + LoadoutJson.GLOBAL_CAST_COOLDOWN,
+                            "global_cast_cooldown=" + rawGlobalCd + " ticks is over ten minutes",
+                            "global_cast_cooldown is in ticks, not seconds — 20 ticks is one second"));
+                }
+                globalCastCooldown = rawGlobalCd;
+            }
+        }
 
-        List<LoadoutEntry> spells = parseSpells(json, enabled, strict, checks, problems);
+        List<LoadoutPhase> phases = parsePhases(json, strict, problems);
+        Set<String> declaredPhaseIds = new LinkedHashSet<>();
+        for (LoadoutPhase p : phases) {
+            declaredPhaseIds.add(p.id());
+        }
+
+        List<LoadoutEntry> spells = parseSpells(json, enabled, strict, checks, declaredPhaseIds, problems);
 
         SpellcasterLoadout loadout = new SpellcasterLoadout(entityType, profession, maxMana, manaRegen,
                 List.copyOf(spells), equipment, conditions, poolWeight, resourceId, replace, enabled,
-                tier, goalPriority, nativeAttack, casterChance, allowTraining);
+                tier, goalPriority, nativeAttack, casterChance, allowTraining, globalCastCooldown, phases);
 
         boolean fatal = false;
         for (LoadoutProblem p : problems) {
@@ -169,8 +193,115 @@ public final class LoadoutParser {
                 fatal ? null : loadout, problems, hash);
     }
 
+    private static List<LoadoutPhase> parsePhases(JsonObject json, boolean strict,
+                                                  List<LoadoutProblem> problems) {
+        if (!json.has(LoadoutJson.PHASES)) {
+            return List.of();
+        }
+        JsonElement rawEl = json.get(LoadoutJson.PHASES);
+        if (!rawEl.isJsonArray()) {
+            problems.add(LoadoutProblem.error("PHASES_NOT_ARRAY", "/" + LoadoutJson.PHASES,
+                    "\"phases\" must be a JSON array",
+                    "\"phases\": [ { \"id\": \"enraged\", \"priority\": 10, \"condition\": { \"self_hp_below\": 0.5 } } ]"));
+            return List.of();
+        }
+        List<LoadoutPhase> out = new ArrayList<>();
+        Set<String> seenIds = new LinkedHashSet<>();
+        int idx = 0;
+        for (JsonElement el : rawEl.getAsJsonArray()) {
+            String pointer = "/" + LoadoutJson.PHASES + "/" + idx++;
+            if (!el.isJsonObject()) {
+                problems.add(LoadoutProblem.error("PHASE_NOT_OBJECT", pointer,
+                        "each \"phases\" entry must be an object"));
+                continue;
+            }
+            JsonObject po = el.getAsJsonObject();
+            LoadoutSchema.checkKeys(po, LoadoutSchema.PHASE_KEYS, pointer, strict, problems);
+            if (!po.has(LoadoutJson.PHASE_ID)) {
+                problems.add(LoadoutProblem.error("MISSING_PHASE_ID", pointer,
+                        "each phase needs a non-blank string \"id\""));
+                continue;
+            }
+            String id;
+            try {
+                id = GsonHelper.getAsString(po, LoadoutJson.PHASE_ID).trim();
+            } catch (Exception ex) {
+                problems.add(LoadoutProblem.error("MISSING_PHASE_ID", pointer + "/" + LoadoutJson.PHASE_ID,
+                        "phase \"id\" must be a string"));
+                continue;
+            }
+            if (id.isEmpty()) {
+                problems.add(LoadoutProblem.error("MISSING_PHASE_ID", pointer + "/" + LoadoutJson.PHASE_ID,
+                        "phase \"id\" must not be blank"));
+                continue;
+            }
+            if (!seenIds.add(id)) {
+                problems.add(LoadoutProblem.error("DUPLICATE_PHASE_ID", pointer + "/" + LoadoutJson.PHASE_ID,
+                        "duplicate phase id '" + id + "'",
+                        "each phase in \"phases\" must have a unique id"));
+                continue;
+            }
+            int priority = getInt(po, LoadoutJson.PHASE_PRIORITY, 0, pointer, problems);
+            boolean once = getBoolean(po, LoadoutJson.PHASE_ONCE, false, pointer, problems);
+            double hysteresis = 0.0D;
+            if (po.has(LoadoutJson.PHASE_HYSTERESIS)) {
+                try {
+                    hysteresis = GsonHelper.getAsDouble(po, LoadoutJson.PHASE_HYSTERESIS);
+                } catch (Exception ex) {
+                    problems.add(LoadoutProblem.error("NOT_A_NUMBER", pointer + "/" + LoadoutJson.PHASE_HYSTERESIS,
+                            "phase \"hysteresis\" must be a number in [0, 0.5]"));
+                    continue;
+                }
+                if (!Double.isFinite(hysteresis) || hysteresis < 0.0D || hysteresis > 0.5D) {
+                    problems.add(LoadoutProblem.error("BAD_PHASE_HYSTERESIS",
+                            pointer + "/" + LoadoutJson.PHASE_HYSTERESIS,
+                            "phase hysteresis must be finite in [0, 0.5], got " + hysteresis,
+                            "use e.g. 0.1 to hold a below-50% phase until health rises back to 60%"));
+                    continue;
+                }
+            }
+            Double phaseCdMult = null;
+            if (po.has(LoadoutJson.COOLDOWN_MULTIPLIER)) {
+                double rawMult;
+                try {
+                    rawMult = GsonHelper.getAsDouble(po, LoadoutJson.COOLDOWN_MULTIPLIER);
+                } catch (Exception ex) {
+                    problems.add(LoadoutProblem.error("NOT_A_NUMBER",
+                            pointer + "/" + LoadoutJson.COOLDOWN_MULTIPLIER,
+                            "phase cooldown_multiplier must be a number"));
+                    continue;
+                }
+                if (!Double.isFinite(rawMult) || rawMult < 0.0D) {
+                    problems.add(LoadoutProblem.error("COOLDOWN_MULTIPLIER_INVALID",
+                            pointer + "/" + LoadoutJson.COOLDOWN_MULTIPLIER,
+                            "phase cooldown_multiplier must be a finite number zero or greater"));
+                    continue;
+                }
+                phaseCdMult = rawMult;
+            }
+            Integer phaseGlobalCd = null;
+            if (po.has(LoadoutJson.GLOBAL_CAST_COOLDOWN)) {
+                int rawGcd = getInt(po, LoadoutJson.GLOBAL_CAST_COOLDOWN, 0, pointer, problems);
+                if (rawGcd < 0) {
+                    problems.add(LoadoutProblem.error("GLOBAL_CAST_COOLDOWN_NEGATIVE",
+                            pointer + "/" + LoadoutJson.GLOBAL_CAST_COOLDOWN,
+                            "phase global_cast_cooldown must be zero or greater (got " + rawGcd + ")"));
+                    continue;
+                }
+                phaseGlobalCd = rawGcd;
+            }
+            CastCondition cond = po.has(LoadoutJson.CONDITION)
+                    ? parseCondition(GsonHelper.getAsJsonObject(po, LoadoutJson.CONDITION),
+                            pointer + "/" + LoadoutJson.CONDITION, strict, problems)
+                    : null;
+            out.add(new LoadoutPhase(id, priority, cond, once, hysteresis, phaseCdMult, phaseGlobalCd));
+        }
+        return out;
+    }
+
     private static List<LoadoutEntry> parseSpells(JsonObject json, boolean enabled, boolean strict,
-                                                  RegistryChecks checks, List<LoadoutProblem> problems) {
+                                                  RegistryChecks checks, Set<String> declaredPhaseIds,
+                                                  List<LoadoutProblem> problems) {
         List<LoadoutEntry> spells = new ArrayList<>();
         if (!json.has(LoadoutJson.SPELLS)) {
             // A disabled loadout may omit "spells" entirely — switching a type off is the whole point,
@@ -202,7 +333,7 @@ public final class LoadoutParser {
             }
             int before = problems.size();
             LoadoutEntry entry =
-                    parseEntry(element.getAsJsonObject(), pointer, strict, checks, problems);
+                    parseEntry(element.getAsJsonObject(), pointer, strict, false, checks, declaredPhaseIds, problems);
             if (entry != null) {
                 spells.add(entry);
             } else if (addedCode(problems, before, "SPELL_MOD_ABSENT")) {
@@ -319,16 +450,12 @@ public final class LoadoutParser {
     public static LoadoutEntry parseSpellEntry(JsonObject o, String pointer, boolean strict,
                                                boolean residentMode, RegistryChecks checks,
                                                List<LoadoutProblem> problems) {
-        return parseEntry(o, pointer, strict, residentMode, checks, problems);
-    }
-
-    private static LoadoutEntry parseEntry(JsonObject o, String pointer, boolean strict,
-                                           RegistryChecks checks, List<LoadoutProblem> problems) {
-        return parseEntry(o, pointer, strict, false, checks, problems);
+        return parseEntry(o, pointer, strict, residentMode, checks, Set.of(), problems);
     }
 
     private static LoadoutEntry parseEntry(JsonObject o, String pointer, boolean strict,
                                            boolean residentMode, RegistryChecks checks,
+                                           Set<String> declaredPhaseIds,
                                            List<LoadoutProblem> problems) {
         LoadoutSchema.checkKeys(o, residentMode ? LoadoutSchema.RESIDENT_SPELL_KEYS : LoadoutSchema.SPELL_KEYS,
                 pointer, residentMode || strict, problems);
@@ -597,6 +724,25 @@ public final class LoadoutParser {
             }
         }
 
+        String phaseRef = null;
+        if (!residentMode && o.has(LoadoutJson.PHASE)) {
+            try {
+                phaseRef = GsonHelper.getAsString(o, LoadoutJson.PHASE).trim();
+            } catch (Exception ex) {
+                problems.add(LoadoutProblem.error("UNKNOWN_PHASE_REF", pointer + "/" + LoadoutJson.PHASE,
+                        "\"phase\" must be a string matching one of the loadout's declared phase ids"));
+                return null;
+            }
+            if (phaseRef.isEmpty() || !declaredPhaseIds.contains(phaseRef)) {
+                String hint = declaredPhaseIds.isEmpty()
+                        ? "declare a top-level \"phases\": [ { \"id\": \"" + phaseRef + "\", ... } ] array first"
+                        : "declared phases: " + String.join(", ", declaredPhaseIds);
+                problems.add(LoadoutProblem.error("UNKNOWN_PHASE_REF", pointer + "/" + LoadoutJson.PHASE,
+                        "spell references undeclared phase '" + phaseRef + "'", hint));
+                return null;
+            }
+        }
+
         // Only worth saying when the author actually chose a value on a non-ally SUPPORT entry.
         if (role == LoadoutEntry.Role.SUPPORT
                 && recipient != com.otectus.magicnpcs.core.caster.CastIntent.ALLY
@@ -608,7 +754,7 @@ public final class LoadoutParser {
         return new LoadoutEntry(spellId, level, weight, minRange, maxRange, safety, role,
                 castChance, cooldown, cooldownMult, castTime, castTimeMult, windup, condition,
                 requireHeld, requiredItems, hand, recipient, recipientHealthAtMost, allyRadius,
-                residentTrigger, selfThreshold);
+                residentTrigger, selfThreshold, phaseRef);
     }
 
     /**
@@ -728,8 +874,26 @@ public final class LoadoutParser {
         LoadoutSchema.checkKeys(o, LoadoutSchema.CONDITION_KEYS, pointer, strict, problems);
         Double selfHp = o.has(LoadoutJson.CON_SELF_HP_BELOW)
                 ? readFraction(o, LoadoutJson.CON_SELF_HP_BELOW, pointer, problems) : null;
+        Double selfHpAtOrAbove = o.has(LoadoutJson.CON_SELF_HP_AT_OR_ABOVE)
+                ? readFraction(o, LoadoutJson.CON_SELF_HP_AT_OR_ABOVE, pointer, problems) : null;
+        if (selfHp != null && selfHpAtOrAbove != null && selfHpAtOrAbove >= selfHp) {
+            problems.add(LoadoutProblem.error("CONTRADICTORY_HP_RANGE", pointer,
+                    String.format(Locale.ROOT,
+                            "self_hp_at_or_above=%.2f is >= self_hp_below=%.2f, so no health can ever satisfy both",
+                            selfHpAtOrAbove, selfHp),
+                    "ensure self_hp_at_or_above < self_hp_below (e.g. 0.25 and 0.50)"));
+        }
         Double targetHp = o.has(LoadoutJson.CON_TARGET_HP_BELOW)
                 ? readFraction(o, LoadoutJson.CON_TARGET_HP_BELOW, pointer, problems) : null;
+        Double targetHpAtOrAbove = o.has(LoadoutJson.CON_TARGET_HP_AT_OR_ABOVE)
+                ? readFraction(o, LoadoutJson.CON_TARGET_HP_AT_OR_ABOVE, pointer, problems) : null;
+        if (targetHp != null && targetHpAtOrAbove != null && targetHpAtOrAbove >= targetHp) {
+            problems.add(LoadoutProblem.error("CONTRADICTORY_HP_RANGE", pointer,
+                    String.format(Locale.ROOT,
+                            "target_hp_at_or_above=%.2f is >= target_hp_below=%.2f, so no health can ever satisfy both",
+                            targetHpAtOrAbove, targetHp),
+                    "ensure target_hp_at_or_above < target_hp_below"));
+        }
         Integer enemies = o.has(LoadoutJson.CON_ENEMIES_WITHIN)
                 ? Math.max(0, getInt(o, LoadoutJson.CON_ENEMIES_WITHIN, 0, pointer, problems)) : null;
         Double radius = o.has(LoadoutJson.CON_ENEMIES_RADIUS)
@@ -754,7 +918,8 @@ public final class LoadoutParser {
             }
             window = Math.min(raw, MAX_RECENT_DAMAGE_WINDOW);
         }
-        return new CastCondition(selfHp, targetHp, enemies, radius, hurt, window);
+        return new CastCondition(selfHp, selfHpAtOrAbove, targetHp, targetHpAtOrAbove,
+                enemies, radius, hurt, window);
     }
 
     private static LoadoutConditions parseConditions(JsonObject o, boolean strict, List<LoadoutProblem> problems) {

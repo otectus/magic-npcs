@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "verified_against": "iss_magicfromtheeast 1.20.1-1.1.3 (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "iss_magicfromtheeast:anchoring_kunai": "DIRECT",
+    "iss_magicfromtheeast:ashigaru_squad": "DIRECT",
+    "iss_magicfromtheeast:bagua_array_circle": "TARGET_ENTITY",
+    "iss_magicfromtheeast:bone_hands": "DIRECT",
+    "iss_magicfromtheeast:calamity_cut": "DIRECT",
+    "iss_magicfromtheeast:cloud_ride": "DIRECT",
+    "iss_magicfromtheeast:dragon_glide": "DIRECT",
+    "iss_magicfromtheeast:drapes_of_reflection": "DIRECT",
+    "iss_magicfromtheeast:jade_bullet": "DIRECT",
+    "iss_magicfromtheeast:jade_judgement": "TARGET_ENTITY",
+    "iss_magicfromtheeast:jiangshi_invoke": "DIRECT",
+    "iss_magicfromtheeast:kitsune_pack": "DIRECT",
+    "iss_magicfromtheeast:nephrite_slash": "DIRECT",
+    "iss_magicfromtheeast:phantom_charge": "DIRECT",
+    "iss_magicfromtheeast:punishing_heaven": "DIRECT",
+    "iss_magicfromtheeast:revenant_of_honor": "DIRECT",
+    "iss_magicfromtheeast:soul_burst": "DIRECT",
+    "iss_magicfromtheeast:soul_catalyst": "DIRECT",
+    "iss_magicfromtheeast:spirit_challenging": "SPECIAL_PREPARATION",
+    "iss_magicfromtheeast:splitting_shuriken": "DIRECT",
+    "iss_magicfromtheeast:sword_dance": "DIRECT",
+    "iss_magicfromtheeast:underworld_aid": "TARGET_ENTITY"
+  }
+}

@@ -3,6 +3,7 @@ package com.otectus.magicnpcs.integration.irons;
 import com.otectus.magicnpcs.MagicNpcs;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.SpellInfo;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.feedback.TelegraphInfo;
 import com.otectus.magicnpcs.core.spell.SpellIdSuggestions;
 import com.otectus.magicnpcs.core.spell.SpellSupportResolver;
@@ -44,7 +45,7 @@ import java.util.Optional;
 public final class IronsBridge {
     /** Item tag of "spell focuses" (staves/spellbooks/etc.) an NPC may need to hold to cast. */
     public static final TagKey<Item> SPELL_FOCUSES =
-            TagKey.create(Registries.ITEM, new ResourceLocation("magicnpcs", "spell_focuses"));
+            TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("magicnpcs", "spell_focuses"));
 
     /**
      * {@code path -> namespaces} over the whole spell registry, built once on first use. Backs the
@@ -63,7 +64,7 @@ public final class IronsBridge {
             return index;
         }
         Map<String, List<String>> built = new LinkedHashMap<>();
-        for (AbstractSpell spell : SpellRegistry.REGISTRY.get()) {
+        for (AbstractSpell spell : SpellRegistry.REGISTRY) {
             if (spell == null || spell == SpellRegistry.none()) {
                 continue;
             }
@@ -140,7 +141,7 @@ public final class IronsBridge {
     public static AbstractSpell getSpell(ResourceLocation id) {
         AbstractSpell spell = SpellRegistry.getSpell(id);
         if ((spell == null || spell == SpellRegistry.none()) && "minecraft".equals(id.getNamespace())) {
-            spell = SpellRegistry.getSpell(new ResourceLocation("irons_spellbooks", id.getPath()));
+            spell = SpellRegistry.getSpell(ResourceLocation.fromNamespaceAndPath("irons_spellbooks", id.getPath()));
         }
         return (spell == null || spell == SpellRegistry.none()) ? null : spell;
     }
@@ -193,7 +194,7 @@ public final class IronsBridge {
      */
     public static List<SpellInfo> listSpells() {
         List<SpellInfo> out = new ArrayList<>();
-        for (AbstractSpell spell : SpellRegistry.REGISTRY.get()) {
+        for (AbstractSpell spell : SpellRegistry.REGISTRY) {
             if (spell == null || spell == SpellRegistry.none()) {
                 continue;
             }
@@ -211,7 +212,9 @@ public final class IronsBridge {
                     spell.getSpellCooldown(),
                     castType != null ? castType.name() : "NONE",
                     SpellCompat.supportOf(spell) == SpellCompat.Support.SUPPORTED,
-                    SpellCompat.provenanceOf(spell).name()));
+                    SpellCompat.provenanceOf(spell).name(),
+                    SpellCompat.categoryName(spell),
+                    !MagicNpcsConfig.isAllowed(spellId.toString())));
         }
         out.sort((a, b) -> a.id().compareTo(b.id()));
         return out;
@@ -251,7 +254,8 @@ public final class IronsBridge {
     }
 
     public static boolean canAfford(LivingEntity caster, AbstractSpell spell, int level) {
-        return MagicData.getPlayerMagicData(caster).getMana() >= spell.getManaCost(level);
+        int cost = SpellCompat.manaCost(spell, level);
+        return cost < Integer.MAX_VALUE && MagicData.getPlayerMagicData(caster).getMana() >= cost;
     }
 
     /**
@@ -310,8 +314,16 @@ public final class IronsBridge {
         }
         float current = MagicData.getPlayerMagicData(caster).getMana();
         if (Float.isFinite(current)) {
-            econ.setLastManagedMana(Math.max(0.0D, current));
-            records.markModified();
+            double clamped = Math.max(0.0D, current);
+            if (!econ.initialized() || Math.abs(econ.lastManagedMana() - clamped) > 0.01D) {
+                econ.setLastManagedMana(clamped);
+                records.markModified();
+                CastTelemetry.recordEconomySnapshot(true);
+            } else {
+                CastTelemetry.recordEconomySnapshot(false);
+            }
+        } else {
+            CastTelemetry.recordEconomySnapshot(false);
         }
     }
 
@@ -349,7 +361,7 @@ public final class IronsBridge {
 
     /** Fill the mob's mana to its max (called on spawn/join). */
     public static void initMana(LivingEntity caster) {
-        AttributeInstance max = caster.getAttribute(AttributeRegistry.MAX_MANA.get());
+        AttributeInstance max = caster.getAttribute(AttributeRegistry.MAX_MANA);
         if (max != null) {
             MagicData.getPlayerMagicData(caster).setMana((float) max.getValue());
         }
@@ -377,20 +389,31 @@ public final class IronsBridge {
      * One regen step, replicating Iron's player formula
      * ({@code maxMana * manaRegen * 0.01 * regenMultiplier}). Call every
      * {@code MagicManager.MANA_REGEN_TICKS}; foreign mobs get no Iron's regen.
+     *
+     * @return true if the caster's mana actually increased
      */
-    public static void tickRegen(LivingEntity caster) {
-        AttributeInstance max = caster.getAttribute(AttributeRegistry.MAX_MANA.get());
-        AttributeInstance regen = caster.getAttribute(AttributeRegistry.MANA_REGEN.get());
+    public static boolean tickRegen(LivingEntity caster) {
+        AttributeInstance max = caster.getAttribute(AttributeRegistry.MAX_MANA);
+        AttributeInstance regen = caster.getAttribute(AttributeRegistry.MANA_REGEN);
         if (max == null || regen == null) {
-            return;
+            return false;
         }
         float maxMana = (float) max.getValue();
         MagicData data = MagicData.getPlayerMagicData(caster);
-        if (data.getMana() >= maxMana) {
-            return;
+        float before = data.getMana();
+        if (before >= maxMana) {
+            return false;
         }
         float multiplier = (float) (double) MagicNpcsConfig.REGEN_MULTIPLIER.get();
-        float next = data.getMana() + maxMana * (float) regen.getValue() * 0.01f * multiplier;
-        data.setMana(Math.min(maxMana, next));
+        float delta = maxMana * (float) regen.getValue() * 0.01f * multiplier;
+        if (delta <= 0.0f) {
+            return false;
+        }
+        float next = Math.min(maxMana, before + delta);
+        if (next <= before) {
+            return false;
+        }
+        data.setMana(next);
+        return true;
     }
 }

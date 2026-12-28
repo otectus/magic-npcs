@@ -22,9 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SuppressWarnings("deprecation")
 class SchoolRerollTest {
 
-    private static final ResourceLocation FIRE = new ResourceLocation("irons_spellbooks", "fire");
-    private static final ResourceLocation ICE = new ResourceLocation("irons_spellbooks", "ice");
-    private static final ResourceLocation HOLY = new ResourceLocation("irons_spellbooks", "holy");
+    private static final ResourceLocation FIRE = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fire");
+    private static final ResourceLocation ICE = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "ice");
+    private static final ResourceLocation HOLY = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "holy");
     private static final List<ResourceLocation> ALLOWED = List.of(FIRE, ICE, HOLY);
 
     private static RandomSource rng() {

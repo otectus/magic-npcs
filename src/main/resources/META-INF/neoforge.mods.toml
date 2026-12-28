@@ -1,0 +1,107 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+
+[[mods]]
+modId="${mod_id}"
+version="${version}"
+displayName="${mod_name}"
+description='''
+Field lessons, village magic, and datapack-driven spellcasting for Minecraft 1.21.1 (NeoForge).
+Use the School Tome to inspect allies, learn and teach eight tactical field lessons,
+supply Field Wraps for practical care, and configure Iron's Spells 'n Spellbooks casting
+across Villager Recruits, MCA Reborn residents, Easy NPC, CustomNPCs, and any modded mob.
+All dependencies are optional — practical field care and the School Tome work even without
+Iron's Spellbooks installed.
+'''
+authors="${mod_authors}"
+
+[[dependencies.${mod_id}]]
+modId="neoforge"
+type="required"
+versionRange="${neo_version_range}"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="minecraft"
+type="required"
+versionRange="${minecraft_version_range}"
+ordering="NONE"
+side="BOTH"
+
+# Soft-dep. Verified against Iron's Spellbooks 1.21.1-3.15.0 through 1.21.1-3.16.5.
+[[dependencies.${mod_id}]]
+modId="irons_spellbooks"
+type="optional"
+versionRange="[1.21.1-3.15.0,1.21.1-3.17.0)"
+ordering="AFTER"
+side="BOTH"
+
+# Soft-dep. Villager Recruits 1.15.0+ (ownership, rank scaling, command/order awareness).
+[[dependencies.${mod_id}]]
+modId="recruits"
+type="optional"
+versionRange="[1.15.0,)"
+ordering="AFTER"
+side="BOTH"
+
+# Soft-dep. MCA Reborn 7.7.33+ (verified against 7.8.5+1.21.1).
+[[dependencies.${mod_id}]]
+modId="mca"
+type="optional"
+versionRange="[7.7.33,)"
+ordering="AFTER"
+side="BOTH"
+
+# Soft-deps for optional Runecraft companion safety & UX bridges (probed safely at runtime).
+[[dependencies.${mod_id}]]
+modId="mcamobcompat"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="mcacrime"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="mcakingdoms"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="mcaactivities"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="mcaconversations"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="CLIENT"
+
+# Soft-dep on Easy NPC core module (7.11.x+).
+[[dependencies.${mod_id}]]
+modId="easy_npc"
+type="optional"
+versionRange="[7.11,8.0)"
+ordering="AFTER"
+side="BOTH"
+
+# Soft-dep on CustomNPCs-Unofficial (runtime-pinned to verified supported builds).
+[[dependencies.${mod_id}]]
+modId="customnpcs"
+type="optional"
+versionRange="[1.21.1,1.22)"
+ordering="AFTER"
+side="BOTH"

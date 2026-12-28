@@ -10,13 +10,16 @@ All ids below are `irons_spellbooks:<id>`. Use `/magicnpcs spells` for the live 
 **and each spell's mob-cast verdict**, which is authoritative — this page is guidance about what plays
 well, the command reports what the mod will actually do.
 
-Since 0.6.2 that verdict is a reviewed per-spell manifest rather than a guess, and it has three values:
+Since 0.6.2 that verdict is a reviewed per-spell manifest rather than a guess — covering all **111**
+verified core Iron's spells (112 rows including `none`) plus **401** empirically audited spells across
+**12 Iron's add-ons** (383 supported + 18 explicit refusals; see [Iron's add-ons](compat/irons-addons.md)) —
+and it has three values:
 
 | Verdict | Meaning |
 |---|---|
 | `SUPPORTED` | verified: a mob gets the spell's designed behaviour |
 | `UNSUPPORTED` | verified: a mob cannot, so the spell is never cast and never costs mana |
-| `UNVERIFIED` | not in the manifest — an add-on spell, or one from a newer Iron's than this build was checked against. Skipped unless you set `spells.allowUnverifiedSpells = true` |
+| `UNVERIFIED` | not in the built-in Iron's or add-on tables — an unlisted add-on spell, or one from a newer Iron's than this build was checked against. Skipped unless covered by a datapack manifest, config override, namespace trust, or `spells.allowUnverifiedSpells = true` |
 
 Through 0.6.1 essentially the whole registry reported as supported, including spells Iron's refuses
 for any non-player caster, so a loadout could look healthy while a spell silently spent mana and did
@@ -33,14 +36,27 @@ forgiving for mobs).
 Good starting ranges: `min_range: 3`, `max_range: 16–24`. Give them a `windup` of 10–20 so the cast is
 telegraphed and aimed.
 
-## ✅ Reliable self / support spells (role: `support`)
-Self-cast; no aiming needed. Set `"role": "support"` so they fire when the caster is hurt (or attach a
-reactive `condition`).
+## ✅ Reliable self / support spells (`role: "support"`)
+Set `"role": "support"` so they fire when the caster is hurt (or attach a reactive `condition`).
+`RecipientPolicy` classifies every reviewed Iron's support spell so heals and buffs bind only to
+safe recipients:
 
-`heal`, `greater_heal`, `healing_circle`, `blessing_of_life`, `cloud_of_regeneration`, `oakskin`,
-`shield`, `fortify`, `haste`, `evasion`, `invisibility`, `ice_block` (panic defensive).
+- **Native self-cast (`SELF`, allowed in generated school pools):** `heal`, `greater_heal`,
+  `oakskin`, `evasion`, `invisibility`, `spider_aspect`, `angel_wing`, `heartstop`.
+- **Self or explicit ally (`SELF` default, optional `"recipient": "ally"`):** `haste` (allowed in
+  generated school pools).
+- **Single-ally entity-bound heal (`ALLY`, allowed in generated school pools):** `blessing_of_life`
+  (pair with `"recipient": "ally"`, `"recipient_health_at_most"`, and `"ally_radius"` when authoring
+  explicit loadouts).
+- **Area-field support (explicit loadouts only; conservative clearance required):**
+  `healing_circle` (`ALLY_AREA_FIELD`, 4.0-block clearance), `cleanse`, `fortify`, and
+  `cloud_of_regeneration` (`SELF_AREA_FIELD`, 6.0-block clearance).
 
-(`wisp` looks support-ish but actually targets an enemy — see the target-locked section below.)
+> **Excluded passive-support hazards (`HAZARD_EXCLUDED`):** `shield`, `fang_ward`, `ice_block`, and
+> `frost_step` are explicitly excluded from `role: "support"` and generated school pools due to
+> placement, damage, immobilizing, or movement hazards. Putting them under `"role": "support"` is
+> rejected (`[INVALID_SUPPORT_ROLE]`). Likewise, `wisp` targets an enemy — keep it under
+> `"role": "attack"` (see the target-locked section below).
 
 ## ⚔️ Melee / close-range spells
 Effective only when the caster is on top of the target — pair with a low `max_range` (≤ 4) and a melee
@@ -90,11 +106,11 @@ entry is skipped. It costs nothing at runtime — no mana, no cooldown, no wind-
 
 | Spell | Why |
 |---|---|
-| `recall`, `pocket_dimension`, `touch_dig`, `portal`, `summon_ender_chest` | Iron's refuses these for any caster that is not a player, or they only do anything for one |
-| `teleport`, `frost_step`, `blood_step`, `burning_dash`, `ray_of_siphoning` | Iron's prepares these through its own casting-mob hooks (teleport destination, dash direction, aiming data) that a foreign mob cannot implement |
+| `recall`, `pocket_dimension`, `portal`, `summon_ender_chest` | `PLAYER_ONLY` — Iron's refuses these for any caster that is not a player, or they only do anything for one |
+| `teleport`, `frost_step`, `blood_step`, `burning_dash`, `ray_of_siphoning` | `SPECIAL_PREPARATION` — Iron's prepares these through its own casting-mob hooks (teleport destination, dash direction, aiming data) that a foreign mob cannot implement |
 | `flaming_barrage` | `MULTI_TARGET` — reads multi-target cast data that nothing builds for a mob |
 | `sacrifice` | `SPECIAL_PREPARATION` — only accepts one of the caster's own `IMagicSummon` entities as its target |
-| `spectral_hammer`, `touch_dig` (also utility-flagged), `wololo` | `UTILITY_NON_COMBAT` — mines blocks or recolours sheep wool; no combat behavior for an NPC |
+| `spectral_hammer`, `touch_dig`, `wololo` | `UTILITY_NON_COMBAT` — mines blocks or recolours sheep wool; no combat behavior for an NPC |
 
 ## 😐 Allowed, but rarely what you want
 

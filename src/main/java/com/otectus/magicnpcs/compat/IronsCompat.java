@@ -1,6 +1,6 @@
 package com.otectus.magicnpcs.compat;
 
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 /**
  * Single source of truth for whether Iron's Spellbooks is loaded.

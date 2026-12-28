@@ -34,7 +34,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 public final class EasyNpcSpellObjective implements ObjectiveGoalFactory {
 
     /** The objective id pack authors write. */
-    public static final ResourceLocation ID = new ResourceLocation(MagicNpcs.MODID, "cast_spell");
+    public static final ResourceLocation ID = EasyNpcIntegration.CAST_SPELL_OBJECTIVE_ID;
 
     /**
      * Guards against re-entering {@link #createGoal} from our own goal-change notification.

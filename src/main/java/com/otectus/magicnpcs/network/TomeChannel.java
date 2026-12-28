@@ -5,94 +5,69 @@ import com.otectus.magicnpcs.compat.BridgeStatus;
 import com.otectus.magicnpcs.compat.IronsCompat;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.training.TomeService;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkEvent;
-import net.minecraftforge.network.NetworkRegistry;
-import net.minecraftforge.network.PacketDistributor;
-import net.minecraftforge.network.simple.SimpleChannel;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
 
 /**
- * Forge 1.20.1 {@link SimpleChannel} {@code magicnpcs:tome} (protocol {@code "1"}), requiring exact
- * matching client/server protocol on both sides (§13 R06/R08).
+ * NeoForge 1.21.1 custom payload registration for {@code magicnpcs} (protocol {@code "1"}),
+ * requiring exact matching client/server protocol on both sides (§13 R06/R08).
  *
- * <p>Client packet dispatch uses {@link DistExecutor#unsafeRunWhenOn(Dist, Supplier)} so dedicated
- * servers never load any {@code client/} class.
+ * <p>Client packet dispatch goes through {@link TomeClientPayloadRouter}, whose handlers are
+ * installed exclusively by the {@code Dist.CLIENT} entrypoint so dedicated servers never load any
+ * {@code client/} class.
  */
 public final class TomeChannel {
 
-    public static final ResourceLocation CHANNEL_ID = new ResourceLocation(MagicNpcs.MODID, "tome");
+    public static final ResourceLocation CHANNEL_ID =
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "tome");
 
-    private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            CHANNEL_ID,
-            () -> TomeProtocol.PROTOCOL_VERSION,
-            TomeProtocol.PROTOCOL_VERSION::equals,
-            TomeProtocol.PROTOCOL_VERSION::equals);
-
-    private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
     private static final AtomicInteger FEATURE_REV = new AtomicInteger(1);
 
     private TomeChannel() {}
 
-    /** Register all 5 discriminators exactly once during FMLCommonSetupEvent. */
-    public static void register() {
-        if (!REGISTERED.compareAndSet(false, true)) {
-            return;
-        }
-        CHANNEL.messageBuilder(OpenTomePacket.class, 0, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(OpenTomePacket::encode)
-                .decoder(OpenTomePacket::decode)
-                .consumerMainThread(TomeChannel::handleOpenTome)
-                .add();
+    /** Register all 5 payloads on the mod bus during RegisterPayloadHandlersEvent. */
+    public static void register(RegisterPayloadHandlersEvent event) {
+        PayloadRegistrar registrar = event.registrar(TomeProtocol.PROTOCOL_VERSION);
 
-        CHANNEL.messageBuilder(TomeActionPacket.class, 1, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(TomeActionPacket::encode)
-                .decoder(TomeActionPacket::decode)
-                .consumerMainThread(TomeChannel::handleTomeAction)
-                .add();
+        registrar.playToClient(OpenTomePacket.TYPE, OpenTomePacket.STREAM_CODEC,
+                TomeClientPayloadRouter::handleOpenTome);
 
-        CHANNEL.messageBuilder(TomeResultPacket.class, 2, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(TomeResultPacket::encode)
-                .decoder(TomeResultPacket::decode)
-                .consumerMainThread(TomeChannel::handleTomeResult)
-                .add();
+        registrar.playToServer(TomeActionPacket.TYPE, TomeActionPacket.STREAM_CODEC,
+                TomeChannel::handleTomeAction);
 
-        CHANNEL.messageBuilder(TeacherHintPacket.class, 3, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(TeacherHintPacket::encode)
-                .decoder(TeacherHintPacket::decode)
-                .consumerMainThread(TomeChannel::handleTeacherHint)
-                .add();
+        registrar.playToClient(TomeResultPacket.TYPE, TomeResultPacket.STREAM_CODEC,
+                TomeClientPayloadRouter::handleTomeResult);
 
-        CHANNEL.messageBuilder(FeaturesPacket.class, 4, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(FeaturesPacket::encode)
-                .decoder(FeaturesPacket::decode)
-                .consumerMainThread(TomeChannel::handleFeatures)
-                .add();
+        registrar.playToServer(TeacherHintPacket.TYPE, TeacherHintPacket.STREAM_CODEC,
+                TomeChannel::handleTeacherHint);
+
+        registrar.playToClient(FeaturesPacket.TYPE, FeaturesPacket.STREAM_CODEC,
+                TomeClientPayloadRouter::handleFeatures);
     }
 
     // --- Outbound helpers ------------------------------------------------------------------------
 
-    public static void sendToPlayer(ServerPlayer player, Object packet) {
+    public static void sendToPlayer(ServerPlayer player, CustomPacketPayload packet) {
         if (player == null || packet == null || player.connection == null) {
             return;
         }
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        PacketDistributor.sendToPlayer(player, packet);
     }
 
-    public static void sendToServer(Object packet) {
+    public static void sendToServer(CustomPacketPayload packet) {
         if (packet == null) {
             return;
         }
-        CHANNEL.sendToServer(packet);
+        PacketDistributor.sendToServer(packet);
     }
 
     public static FeaturesPacket buildFeaturesPacket() {
@@ -105,7 +80,11 @@ public final class TomeChannel {
         BridgeStatus mca = BridgeStatus.get("mca");
         if (mca != null && mca.isOperational()) bits |= TomeProtocol.FEAT_MCA_ACTIVE;
         BridgeStatus conv = BridgeStatus.get("mcaconversations");
-        if (conv != null && conv.isOperational()) bits |= TomeProtocol.FEAT_CONVERSATIONS_ACTIVE;
+        if (MagicNpcsConfig.integrationConversationsEnabled()
+                && MagicNpcsConfig.fieldEnabled()
+                && (conv == null || conv.isOperational())) {
+            bits |= TomeProtocol.FEAT_CONVERSATIONS_ACTIVE;
+        }
         if (MagicNpcsConfig.SCHOOLS_ITEM_ENABLED.get()) bits |= TomeProtocol.FEAT_TOME_ENABLED;
         return new FeaturesPacket(FEATURE_REV.incrementAndGet(), bits, List.of(
                 MagicNpcsConfig.fieldSupplyLimit(),
@@ -130,41 +109,21 @@ public final class TomeChannel {
         }
     }
 
-    // --- Inbound handlers ------------------------------------------------------------------------
+    // --- Server-side inbound handlers ------------------------------------------------------------
 
-    private static void handleOpenTome(OpenTomePacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                com.otectus.magicnpcs.client.tome.TomeClientHandler.onOpenTome(pkt));
-        ctxSupplier.get().setPacketHandled(true);
+    private static void handleTomeAction(TomeActionPacket pkt, IPayloadContext ctx) {
+        ctx.enqueueWork(() -> {
+            if (ctx.player() instanceof ServerPlayer sender) {
+                TomeService.handleActionPacket(sender, pkt);
+            }
+        });
     }
 
-    private static void handleTomeResult(TomeResultPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                com.otectus.magicnpcs.client.tome.TomeClientHandler.onTomeResult(pkt));
-        ctxSupplier.get().setPacketHandled(true);
-    }
-
-    private static void handleFeatures(FeaturesPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                com.otectus.magicnpcs.client.tome.TomeClientHandler.onFeatures(pkt));
-        ctxSupplier.get().setPacketHandled(true);
-    }
-
-    private static void handleTomeAction(TomeActionPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
-        NetworkEvent.Context ctx = ctxSupplier.get();
-        ServerPlayer sender = ctx.getSender();
-        if (sender != null) {
-            TomeService.handleActionPacket(sender, pkt);
-        }
-        ctx.setPacketHandled(true);
-    }
-
-    private static void handleTeacherHint(TeacherHintPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
-        NetworkEvent.Context ctx = ctxSupplier.get();
-        ServerPlayer sender = ctx.getSender();
-        if (sender != null) {
-            TomeService.handleTeacherHint(sender, pkt.villagerUuid());
-        }
-        ctx.setPacketHandled(true);
+    private static void handleTeacherHint(TeacherHintPacket pkt, IPayloadContext ctx) {
+        ctx.enqueueWork(() -> {
+            if (ctx.player() instanceof ServerPlayer sender) {
+                TomeService.handleTeacherHint(sender, pkt.villagerUuid());
+            }
+        });
     }
 }

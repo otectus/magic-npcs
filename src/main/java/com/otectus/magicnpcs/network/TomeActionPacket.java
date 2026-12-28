@@ -1,11 +1,15 @@
 package com.otectus.magicnpcs.network;
 
+import com.otectus.magicnpcs.MagicNpcs;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
 
 /**
- * Discriminator 1 (C2S): Authenticated player action against an open server-issued Tome context.
+ * C2S payload: Authenticated player action against an open server-issued Tome context.
  * Strictly capped at 512 bytes (§13 R06/R08).
  */
 public record TomeActionPacket(
@@ -17,11 +21,23 @@ public record TomeActionPacket(
         String targetId,
         int count,
         int pageIndex
-) {
+) implements CustomPacketPayload {
+
+    public static final Type<TomeActionPacket> TYPE =
+            new Type<>(ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "tome_action"));
+
+    public static final StreamCodec<FriendlyByteBuf, TomeActionPacket> STREAM_CODEC =
+            StreamCodec.ofMember(TomeActionPacket::encode, TomeActionPacket::decode);
+
     public TomeActionPacket {
         targetId = targetId == null ? "" : targetId;
         count = Math.max(0, Math.min(TomeProtocol.MAX_SUPPLY_COUNT, count));
         pageIndex = Math.max(0, Math.min(TomeProtocol.MAX_PAGE_INDEX, pageIndex));
+    }
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 
     public void encode(FriendlyByteBuf buf) {

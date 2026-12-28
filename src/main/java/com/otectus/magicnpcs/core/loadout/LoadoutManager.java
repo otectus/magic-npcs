@@ -487,8 +487,8 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
 
         @Override
         public boolean modLoaded(String namespace) {
-            // "minecraft" is a loaded mod on Forge, so vanilla ids are never mis-flagged.
-            return net.minecraftforge.fml.ModList.get().isLoaded(namespace);
+            // "minecraft" is a loaded mod on NeoForge, so vanilla ids are never mis-flagged.
+            return net.neoforged.fml.ModList.get().isLoaded(namespace);
         }
     }
 
@@ -516,7 +516,9 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
             }
             Resource res = resource.get();
             String packId = res.sourcePackId();
-            boolean fromModJar = res.isBuiltin() || (packId != null && packId.startsWith("mod:"));
+            boolean fromModJar = res.source().location().source() == net.minecraft.server.packs.repository.PackSource.BUILT_IN
+                    || (packId != null && (packId.equals("mod_data")
+                    || packId.startsWith("mod/") || packId.startsWith("mod:")));
             return new PackInfo(packId == null ? "<unknown>" : packId,
                     fromModJar ? LoadoutSourceTier.BUILT_IN : LoadoutSourceTier.DATAPACK);
         } catch (Exception ex) {
@@ -574,7 +576,7 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
      * helper is not accessible from a static context.
      */
     private static ResourceLocation preparedPathFor(ResourceLocation fileId) {
-        return new ResourceLocation(fileId.getNamespace(), FOLDER + "/" + fileId.getPath() + ".json");
+        return ResourceLocation.fromNamespaceAndPath(fileId.getNamespace(), FOLDER + "/" + fileId.getPath() + ".json");
     }
 
     /**
@@ -783,7 +785,7 @@ public class LoadoutManager extends SimpleJsonResourceReloadListener {
     public static void publishForTest(Map<ResourceLocation, List<SpellcasterLoadout>> active) {
         List<LoadoutRecord> records = new ArrayList<>();
         active.forEach((type, list) -> list.forEach(l -> records.add(new LoadoutRecord(
-                l.source() == null ? new ResourceLocation("magicnpcs", "test") : l.source(),
+                l.source() == null ? ResourceLocation.fromNamespaceAndPath("magicnpcs", "test") : l.source(),
                 "<gametest>", l.tier(), LoadoutRecord.Status.ACTIVE, type, l.profession(), l,
                 List.of(), l.contentHash()))));
         catalog = new LoadoutCatalog(GENERATION.incrementAndGet(), records, active,

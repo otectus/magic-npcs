@@ -64,11 +64,11 @@ class ManifestReconciliationTest {
 
     @Test
     void datapackManifestReconciliationFlagsAbsentSpellsWithoutDroppingPresentOnes() {
-        ResourceLocation packFileA = new ResourceLocation("magicnpcs", "spell_manifests/addons.json");
-        ResourceLocation packFileB = new ResourceLocation("magicnpcs", "spell_manifests/custom.json");
-        ResourceLocation fireball = new ResourceLocation("irons_spellbooks", "fireball");
-        ResourceLocation absentOne = new ResourceLocation("traveloptics", "phantom_slash");
-        ResourceLocation absentTwo = new ResourceLocation("removed_addon", "astral_beam");
+        ResourceLocation packFileA = ResourceLocation.fromNamespaceAndPath("magicnpcs", "spell_manifests/addons.json");
+        ResourceLocation packFileB = ResourceLocation.fromNamespaceAndPath("magicnpcs", "spell_manifests/custom.json");
+        ResourceLocation fireball = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fireball");
+        ResourceLocation absentOne = ResourceLocation.fromNamespaceAndPath("traveloptics", "phantom_slash");
+        ResourceLocation absentTwo = ResourceLocation.fromNamespaceAndPath("removed_addon", "astral_beam");
 
         Map<ResourceLocation, SpellSupportResolver.ManifestEntry> datapack = new LinkedHashMap<>();
         datapack.put(fireball, new SpellSupportResolver.ManifestEntry(SpellCapability.DIRECT, packFileA, ""));
@@ -91,8 +91,8 @@ class ManifestReconciliationTest {
 
     @Test
     void datapackManifestReconciliationCleanWhenAllRegisteredOrEmpty() {
-        ResourceLocation packFile = new ResourceLocation("magicnpcs", "spell_manifests/clean.json");
-        ResourceLocation heal = new ResourceLocation("irons_spellbooks", "heal");
+        ResourceLocation packFile = ResourceLocation.fromNamespaceAndPath("magicnpcs", "spell_manifests/clean.json");
+        ResourceLocation heal = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "heal");
 
         ManifestReconciliation.DatapackResult clean = ManifestReconciliation.diffDatapack(
                 Map.of(heal, new SpellSupportResolver.ManifestEntry(SpellCapability.DIRECT, packFile, "")),
@@ -112,8 +112,8 @@ class ManifestReconciliationTest {
         SpellManifestStore.addReloadListener(listener);
         try {
             long beforeGen = SpellManifestStore.generation();
-            ResourceLocation file = new ResourceLocation("magicnpcs", "spell_manifests/reload_test.json");
-            ResourceLocation spell = new ResourceLocation("custom_addon", "test_bolt");
+            ResourceLocation file = ResourceLocation.fromNamespaceAndPath("magicnpcs", "spell_manifests/reload_test.json");
+            ResourceLocation spell = ResourceLocation.fromNamespaceAndPath("custom_addon", "test_bolt");
 
             SpellManifestStore.replace(Map.of(
                     spell, new SpellSupportResolver.ManifestEntry(SpellCapability.DIRECT, file, "")));

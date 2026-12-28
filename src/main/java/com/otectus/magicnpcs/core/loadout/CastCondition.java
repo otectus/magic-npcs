@@ -21,9 +21,12 @@ import java.util.List;
  * condition always passes. Vanilla-only (no Iron's), so it evaluates fine without Iron's
  * installed.
  *
- * @param selfHpBelow        eligible when the caster's health fraction is below this (0..1)
- * @param targetHpBelow      eligible when the target's health fraction is below this (0..1);
+ * @param selfHpBelow        eligible when the caster's health fraction is strictly below this (0..1)
+ * @param selfHpAtOrAbove    eligible when the caster's health fraction is at or above this (0..1);
+ *                           exact complement of {@code selfHpBelow} for phase-one vs phase-two splits
+ * @param targetHpBelow      eligible when the target's health fraction is strictly below this (0..1);
  *                           an ATTACK "execute" — ignored for self-cast SUPPORT spells with no target
+ * @param targetHpAtOrAbove  eligible when the target's health fraction is at or above this (0..1)
  * @param enemiesWithin      eligible when at least this many hostiles are within {@code enemiesRadius}
  * @param enemiesRadius      radius (blocks) for the {@code enemiesWithin} count (default 8.0)
  * @param whenRecentlyHurt   eligible only if the caster took mob damage within {@code recentDamageWindow}
@@ -32,7 +35,9 @@ import java.util.List;
  */
 public record CastCondition(
         Double selfHpBelow,
+        Double selfHpAtOrAbove,
         Double targetHpBelow,
+        Double targetHpAtOrAbove,
         Integer enemiesWithin,
         Double enemiesRadius,
         Boolean whenRecentlyHurt,
@@ -41,18 +46,26 @@ public record CastCondition(
     private static final double DEFAULT_ENEMY_RADIUS = 8.0;
     private static final int DEFAULT_DAMAGE_WINDOW = 60;
 
+    /** Back-compat 6-arg constructor (pre-0.9.4, no inverse health bounds). */
+    public CastCondition(Double selfHpBelow, Double targetHpBelow, Integer enemiesWithin,
+                         Double enemiesRadius, Boolean whenRecentlyHurt, Integer recentDamageWindow) {
+        this(selfHpBelow, null, targetHpBelow, null, enemiesWithin, enemiesRadius,
+                whenRecentlyHurt, recentDamageWindow);
+    }
+
     /** @return true if no sub-condition is set (the condition imposes nothing). */
     public boolean isEmpty() {
-        return selfHpBelow == null && targetHpBelow == null
+        return selfHpBelow == null && selfHpAtOrAbove == null
+                && targetHpBelow == null && targetHpAtOrAbove == null
                 && (enemiesWithin == null || enemiesWithin <= 0)
                 && (whenRecentlyHurt == null || !whenRecentlyHurt);
     }
 
     /**
-     * @return true if this condition constrains the caster's own condition — its health, or having been
-     *         hurt recently. Out of combat a SUPPORT spell whose condition has no such term must still
-     *         pass the {@code supportHealthThreshold} gate, or a pack could write a condition that
-     *         self-buffs forever while idle (ADR 0005).
+     * @return true if this condition constrains the caster to be hurt/below an HP ceiling.
+     *         Note: {@code selfHpAtOrAbove} intentionally does NOT count as a hurt gate so an idle
+     *         full-health caster with a {@code self_hp_at_or_above} SUPPORT condition cannot loop
+     *         out of combat (ADR 0005).
      */
     public boolean hasSelfHealthGate() {
         return selfHpBelow != null || (whenRecentlyHurt != null && whenRecentlyHurt);
@@ -66,12 +79,21 @@ public record CastCondition(
      * @return true if every set sub-condition currently holds
      */
     public boolean evaluate(Mob caster, LivingEntity target, NpcAdapter adapter) {
+        float maxHp = caster.getMaxHealth();
         if (selfHpBelow != null
-                && caster.getHealth() >= caster.getMaxHealth() * selfHpBelow) {
+                && caster.getHealth() >= maxHp * selfHpBelow) {
+            return false;
+        }
+        if (selfHpAtOrAbove != null
+                && caster.getHealth() < maxHp * selfHpAtOrAbove) {
             return false;
         }
         if (targetHpBelow != null
                 && (target == null || target.getHealth() >= target.getMaxHealth() * targetHpBelow)) {
+            return false;
+        }
+        if (targetHpAtOrAbove != null
+                && (target == null || target.getHealth() < target.getMaxHealth() * targetHpAtOrAbove)) {
             return false;
         }
         if (whenRecentlyHurt != null && whenRecentlyHurt) {

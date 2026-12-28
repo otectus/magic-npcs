@@ -54,7 +54,7 @@ public record ResidentRole(
 
     /** Stable loadout source id per §8 R11: {@code magicnpcs:resident/<role>} (or {@code <ns>:resident/<path>}). */
     public ResourceLocation loadoutSourceId() {
-        return new ResourceLocation(id.getNamespace(), "resident/" + id.getPath());
+        return ResourceLocation.fromNamespaceAndPath(id.getNamespace(), "resident/" + id.getPath());
     }
 
     /** Convert this role into a concrete {@link SpellcasterLoadout} for {@code entityType}. */
@@ -127,7 +127,7 @@ public record ResidentRole(
 
         // warden · mca:guard: 25%, 80 mana, regen 3; Magic Missile 5-16 100t w3 / Guiding Bolt 6-18 240t w1
         out.put(rl("warden"), new ResidentRole(
-                rl("warden"), true, List.of(new ResourceLocation("mca", "guard")), RoleKind.DEFENDER, 0,
+                rl("warden"), true, List.of(ResourceLocation.fromNamespaceAndPath("mca", "guard")), RoleKind.DEFENDER, 0,
                 0.25D, 80.0D, 3.0D,
                 List.of(rl("clear_shot"), rl("mark_threat")),
                 List.of(
@@ -138,7 +138,7 @@ public record ResidentRole(
 
         // sentry · mca:archer: 25%, 70 mana, regen 3; Icicle 5-16 120t w3 / Magic Missile 6-18 120t w1
         out.put(rl("sentry"), new ResidentRole(
-                rl("sentry"), true, List.of(new ResourceLocation("mca", "archer")), RoleKind.DEFENDER, 0,
+                rl("sentry"), true, List.of(ResourceLocation.fromNamespaceAndPath("mca", "archer")), RoleKind.DEFENDER, 0,
                 0.25D, 70.0D, 3.0D,
                 List.of(rl("clear_shot"), rl("cold_retreat")),
                 List.of(
@@ -180,7 +180,7 @@ public record ResidentRole(
                 LoadoutEntry.ResidentTrigger.ORDINARY, null);
     }
 
-    private static ResourceLocation rl(String path) { return new ResourceLocation("magicnpcs", path); }
-    private static ResourceLocation mc(String path) { return new ResourceLocation("minecraft", path); }
-    private static ResourceLocation irons(String path) { return new ResourceLocation("irons_spellbooks", path); }
+    private static ResourceLocation rl(String path) { return ResourceLocation.fromNamespaceAndPath("magicnpcs", path); }
+    private static ResourceLocation mc(String path) { return ResourceLocation.fromNamespaceAndPath("minecraft", path); }
+    private static ResourceLocation irons(String path) { return ResourceLocation.fromNamespaceAndPath("irons_spellbooks", path); }
 }

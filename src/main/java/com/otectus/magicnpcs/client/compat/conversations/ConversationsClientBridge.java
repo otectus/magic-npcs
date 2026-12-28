@@ -12,7 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -39,10 +39,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class ConversationsClientBridge {
 
     public static final String MOD_ID = "mcaconversations";
-    public static final ResourceLocation EXTENSION_ID = new ResourceLocation(MagicNpcs.MODID, "tome_hint");
-    public static final ResourceLocation CATEGORY_ID = new ResourceLocation(MagicNpcs.MODID, "instruction");
-    public static final ResourceLocation OPTION_ID = new ResourceLocation(MagicNpcs.MODID, "ask_teacher");
-    public static final ResourceLocation TEACH_ICON = new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/teach.png");
+    public static final ResourceLocation EXTENSION_ID = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "tome_hint");
+    public static final ResourceLocation CATEGORY_ID = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "instruction");
+    public static final ResourceLocation OPTION_ID = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "ask_teacher");
+    public static final ResourceLocation TEACH_ICON = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/teach.png");
 
     private static final String API_CLASS = "dev.otectus.mcaconversations.api.v1.McaConversationsApi";
     private static final String REGISTRY_CLASS = "dev.otectus.mcaconversations.api.v1.spi.SocialExtensionRegistry";
@@ -52,6 +52,8 @@ public final class ConversationsClientBridge {
     private static final String OPT_CLASS = "dev.otectus.mcaconversations.api.v1.model.CinematicOptionSpec";
 
     private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
+    private static volatile Binding activeBinding;
+    private static volatile String detectedVersion = "";
 
     public record Binding(
             boolean operational,
@@ -136,13 +138,9 @@ public final class ConversationsClientBridge {
                     new Class<?>[]{b.spiInterface()},
                     (proxy, method, args) -> handleSpiCall(b, proxy, method.getName(), args));
             b.mhRegisterExtension().invoke(registry, spiProxy);
-
-            BridgeStatus.register(new BridgeStatus(
-                    MOD_ID, "MCA: Conversations",
-                    MagicNpcsConfig.integrationConversationsEnabled()
-                            ? BridgeStatus.State.ACTIVE : BridgeStatus.State.DISABLED,
-                    ver, Set.of("cinematic_ask_teacher"),
-                    MagicNpcsConfig.integrationConversationsEnabled() ? "" : "integration.conversations is false"));
+            activeBinding = b;
+            detectedVersion = ver;
+            refreshStatus();
             MagicNpcs.LOGGER.info("[magicnpcs] Registered cinematic Tome hint extension with MCA: Conversations {}.", ver);
         } catch (Throwable t) {
             BridgeStatus.register(new BridgeStatus(
@@ -189,6 +187,19 @@ public final class ConversationsClientBridge {
         };
     }
 
+    public static void refreshStatus() {
+        Binding b = activeBinding;
+        if (!REGISTERED.get() || b == null || !b.operational()) {
+            return;
+        }
+        boolean enabled = MagicNpcsConfig.integrationConversationsEnabled();
+        BridgeStatus.register(new BridgeStatus(
+                MOD_ID, "MCA: Conversations",
+                enabled ? BridgeStatus.State.ACTIVE : BridgeStatus.State.DISABLED,
+                detectedVersion, Set.of("cinematic_ask_teacher"),
+                enabled ? "" : "integration.conversations is false"));
+    }
+
     /**
      * Show ONLY in a 1-to-1 dialogue with no conflicting active scripted question, while holding
      * the School Tome in the main hand, and with integration + server field features enabled (§9 R14).
@@ -199,7 +210,8 @@ public final class ConversationsClientBridge {
         }
         if (TomeClientHandler.featureRevision() > 0
                 && (!TomeClientHandler.hasFeature(TomeProtocol.FEAT_FIELD_ENABLED)
-                || !TomeClientHandler.hasFeature(TomeProtocol.FEAT_TOME_ENABLED))) {
+                || !TomeClientHandler.hasFeature(TomeProtocol.FEAT_TOME_ENABLED)
+                || !TomeClientHandler.hasFeature(TomeProtocol.FEAT_CONVERSATIONS_ACTIVE))) {
             return false;
         }
         Minecraft mc = Minecraft.getInstance();

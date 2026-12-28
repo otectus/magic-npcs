@@ -144,6 +144,11 @@ public final class DetachedCastDriver {
                     it.remove();
                     continue;
                 }
+                com.otectus.magicnpcs.core.caster.ManagedCasterState st =
+                        com.otectus.magicnpcs.core.caster.ManagedCasterState.peek(caster);
+                if (st != null) {
+                    st.invalidateLineOfFireCache();
+                }
                 if (session.spellWantsToStop()) {
                     session.cancel(MobCastSession.CancelReason.SPELL_ASKED_TO_STOP);
                     it.remove();
@@ -159,6 +164,38 @@ public final class DetachedCastDriver {
             processing = false;
         }
         drainPending();
+    }
+
+    /** Cancel any live detached session(s) owned by {@code mob} on unload or death. */
+    public static void cancelFor(Mob mob, MobCastSession.CancelReason reason) {
+        if (mob == null) {
+            return;
+        }
+        MobCastSession.CancelReason effectiveReason =
+                reason == null ? MobCastSession.CancelReason.CASTER_UNAVAILABLE : reason;
+        PENDING_ADDITIONS.removeIf(d -> {
+            if (d.caster() == mob || (d.caster() != null && d.caster().getUUID().equals(mob.getUUID()))) {
+                d.session().cancel(effectiveReason);
+                return true;
+            }
+            return false;
+        });
+        if (processing) {
+            for (Detached d : List.copyOf(ACTIVE)) {
+                if (d.caster() == mob || (d.caster() != null && d.caster().getUUID().equals(mob.getUUID()))) {
+                    d.session().cancel(effectiveReason);
+                    PENDING_REMOVALS.add(d.session());
+                }
+            }
+        } else {
+            for (Iterator<Detached> it = ACTIVE.iterator(); it.hasNext(); ) {
+                Detached d = it.next();
+                if (d.caster() == mob || (d.caster() != null && d.caster().getUUID().equals(mob.getUUID()))) {
+                    d.session().cancel(effectiveReason);
+                    it.remove();
+                }
+            }
+        }
     }
 
     private static void drainPending() {

@@ -63,7 +63,7 @@ public record LessonDefinition(
     /** Complete tombstone record for {@code {"format":1,"enabled":false}} (§11 R09). */
     public static LessonDefinition tombstone(ResourceLocation id) {
         return new LessonDefinition(id, false, LessonAction.DRESS_WOUNDS, null,
-                "", "", new ResourceLocation("magicnpcs", "textures/gui/tome/teach.png"),
+                "", "", ResourceLocation.fromNamespaceAndPath("magicnpcs", "textures/gui/tome/teach.png"),
                 0.0D, 0.0D, null, 20, null, null, null, false);
     }
 
@@ -80,7 +80,7 @@ public record LessonDefinition(
                     action.defaultSpell(),
                     "lesson.magicnpcs." + path + ".title",
                     "lesson.magicnpcs." + path + ".description",
-                    new ResourceLocation("magicnpcs", "textures/gui/lessons/" + path + ".png"),
+                    ResourceLocation.fromNamespaceAndPath("magicnpcs", "textures/gui/lessons/" + path + ".png"),
                     action.defaultMinRange(),
                     action.defaultRange(),
                     action.defaultThreshold(),

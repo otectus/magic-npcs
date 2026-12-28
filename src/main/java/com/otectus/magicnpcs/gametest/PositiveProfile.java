@@ -2,7 +2,7 @@ package com.otectus.magicnpcs.gametest;
 
 import com.otectus.magicnpcs.MagicNpcs;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -64,6 +64,7 @@ public final class PositiveProfile {
     private static final Set<String> FAILURES = Collections.synchronizedSet(new LinkedHashSet<>());
     private static final Set<String> VERSION_MISMATCHES = Collections.synchronizedSet(new LinkedHashSet<>());
     private static final Set<String> FORBIDDEN_LOADED = Collections.synchronizedSet(new LinkedHashSet<>());
+    private static final Set<String> MISSING_REQUIRED_MODS = Collections.synchronizedSet(new LinkedHashSet<>());
     private static final Map<String, String> OBSERVED_VERSIONS = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private static volatile boolean reportHookInstalled;
@@ -98,6 +99,41 @@ public final class PositiveProfile {
         return requiredMods != null && requiredMods.contains(modId)
                 ? Verdict.MISSING_REQUIRED
                 : Verdict.SKIP;
+    }
+
+    /**
+     * Evaluate a set of host mods atomically for one test so multi-mod GameTests increment
+     * {@code EXECUTED}, {@code SKIPPED}, or {@code FAILED} at most once (MN-AUD-012).
+     */
+    public static Verdict verdictForAll(java.util.List<String> modIds,
+                                        java.util.function.Predicate<String> isPresent,
+                                        java.util.function.Function<String, String> loadedVersion,
+                                        Set<String> requiredMods,
+                                        Map<String, String> expectedVersions,
+                                        Set<String> loadedForbidden) {
+        if (loadedForbidden != null && !loadedForbidden.isEmpty()) {
+            return Verdict.FORBIDDEN_LOADED;
+        }
+        if (modIds == null || modIds.isEmpty()) {
+            return Verdict.RUN;
+        }
+        boolean anySkip = false;
+        for (String raw : modIds) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String key = raw.trim().toLowerCase(Locale.ROOT);
+            boolean present = isPresent.test(key);
+            String ver = present ? loadedVersion.apply(key) : null;
+            Verdict v = verdictFor(key, present, ver, requiredMods, expectedVersions, Set.of());
+            if (v == Verdict.MISSING_REQUIRED || v == Verdict.VERSION_MISMATCH) {
+                return v;
+            }
+            if (v == Verdict.SKIP) {
+                anySkip = true;
+            }
+        }
+        return anySkip ? Verdict.SKIP : Verdict.RUN;
     }
 
     /** Parse {@code modId=version,modId2=version2} into an immutable map. */
@@ -179,55 +215,81 @@ public final class PositiveProfile {
      * Gate one integration test on the host mod it needs, also checking exact version pins when active.
      */
     public static boolean require(GameTestHelper helper, String modId, String testName) {
+        return requireAll(helper, testName, modId);
+    }
+
+    /**
+     * Gate one integration test atomically on all host mods it requires, incrementing counters at most once.
+     */
+    public static boolean requireAll(GameTestHelper helper, String testName, String... modIds) {
         installReportHook();
         recordObservedRuntime();
-        String key = modId.toLowerCase(Locale.ROOT);
-        boolean present = isLoaded(key);
-        String loadedVer = loadedVersion(key);
-        if (present && loadedVer != null) {
-            OBSERVED_VERSIONS.put(key, loadedVer);
-        }
         Set<String> badForbidden = loadedForbiddenMods();
+        if (!badForbidden.isEmpty()) {
+            FAILED.incrementAndGet();
+            FORBIDDEN_LOADED.addAll(badForbidden);
+            FAILURES.add(testName + " (forbidden mods loaded: " + String.join(",", badForbidden) + ")");
+            helper.fail("profile '" + selected() + "' forbids " + badForbidden + ", which is loaded");
+            return false;
+        }
+        Set<String> required = requiredMods();
         Map<String, String> expected = expectedVersions();
-        Verdict verdict = verdictFor(key, present, loadedVer, requiredMods(), expected, badForbidden);
-        switch (verdict) {
-            case RUN -> {
-                EXECUTED.incrementAndGet();
-                return true;
-            }
-            case SKIP -> {
-                SKIPPED.incrementAndGet();
-                if (selected() != null) {
-                    SKIPPED_NOT_IN_PROFILE.add(testName + " (" + key + " absent)");
+        java.util.List<String> normalized = new java.util.ArrayList<>(modIds == null ? 0 : modIds.length);
+        if (modIds != null) {
+            for (String raw : modIds) {
+                if (raw != null && !raw.isBlank()) {
+                    String key = raw.trim().toLowerCase(Locale.ROOT);
+                    normalized.add(key);
+                    if (isLoaded(key)) {
+                        String ver = loadedVersion(key);
+                        if (ver != null) {
+                            OBSERVED_VERSIONS.put(key, ver);
+                        }
+                    }
                 }
-                helper.succeed();
-                return false;
-            }
-            case FORBIDDEN_LOADED -> {
-                FAILED.incrementAndGet();
-                FORBIDDEN_LOADED.addAll(badForbidden);
-                FAILURES.add(testName + " (forbidden mods loaded: " + String.join(",", badForbidden) + ")");
-                helper.fail("profile '" + selected() + "' forbids " + badForbidden + ", which is loaded");
-                return false;
-            }
-            case VERSION_MISMATCH -> {
-                String want = expected.get(key);
-                String msg = key + " expected=" + want + " actual=" + loadedVer;
-                FAILED.incrementAndGet();
-                VERSION_MISMATCHES.add(msg);
-                FAILURES.add(testName + " (" + msg + ")");
-                helper.fail("profile '" + selected() + "' version mismatch: " + msg);
-                return false;
-            }
-            default -> {
-                FAILED.incrementAndGet();
-                FAILURES.add(testName + " (" + key + " not loaded)");
-                SKIPPED_POSITIVE.add(testName + " (" + key + " required but absent)");
-                helper.fail("profile '" + selected() + "' requires " + key
-                        + ", which is not loaded — this is a preflight failure, not a test result");
-                return false;
             }
         }
+        String firstMissingRequired = null;
+        String firstVersionMismatch = null;
+        String firstAbsentSkip = null;
+        for (String key : normalized) {
+            boolean present = isLoaded(key);
+            String loadedVer = present ? loadedVersion(key) : null;
+            Verdict v = verdictFor(key, present, loadedVer, required, expected, Set.of());
+            if (v == Verdict.MISSING_REQUIRED && firstMissingRequired == null) {
+                firstMissingRequired = key;
+            } else if (v == Verdict.VERSION_MISMATCH && firstVersionMismatch == null) {
+                firstVersionMismatch = key + " expected=" + expected.get(key) + " actual=" + loadedVer;
+            } else if (v == Verdict.SKIP && firstAbsentSkip == null) {
+                firstAbsentSkip = key;
+            }
+        }
+        if (firstMissingRequired != null) {
+            FAILED.incrementAndGet();
+            MISSING_REQUIRED_MODS.add(firstMissingRequired);
+            FAILURES.add(testName + " (" + firstMissingRequired + " not loaded)");
+            SKIPPED_POSITIVE.add(testName + " (" + firstMissingRequired + " required but absent)");
+            helper.fail("profile '" + selected() + "' requires " + firstMissingRequired
+                    + ", which is not loaded — this is a preflight failure, not a test result");
+            return false;
+        }
+        if (firstVersionMismatch != null) {
+            FAILED.incrementAndGet();
+            VERSION_MISMATCHES.add(firstVersionMismatch);
+            FAILURES.add(testName + " (" + firstVersionMismatch + ")");
+            helper.fail("profile '" + selected() + "' version mismatch: " + firstVersionMismatch);
+            return false;
+        }
+        if (firstAbsentSkip != null) {
+            SKIPPED.incrementAndGet();
+            if (selected() != null) {
+                SKIPPED_NOT_IN_PROFILE.add(testName + " (" + firstAbsentSkip + " absent)");
+            }
+            helper.succeed();
+            return false;
+        }
+        EXECUTED.incrementAndGet();
+        return true;
     }
 
     public static void missingHostCapability(GameTestHelper helper, String testName, String what) {
@@ -252,6 +314,10 @@ public final class PositiveProfile {
 
     private static void recordObservedRuntime() {
         for (String mod : requiredMods()) {
+            if (!isLoaded(mod)) {
+                MISSING_REQUIRED_MODS.add(mod);
+                continue;
+            }
             String ver = loadedVersion(mod);
             if (ver != null) {
                 OBSERVED_VERSIONS.put(mod, ver);
@@ -267,9 +333,9 @@ public final class PositiveProfile {
         if (magic != null) {
             OBSERVED_VERSIONS.put(MagicNpcs.MODID, magic);
         }
-        String forge = loadedVersion("forge");
-        if (forge != null) {
-            OBSERVED_VERSIONS.put("forge", forge);
+        String neoforge = loadedVersion("neoforge");
+        if (neoforge != null) {
+            OBSERVED_VERSIONS.put("neoforge", neoforge);
         }
     }
 
@@ -308,9 +374,11 @@ public final class PositiveProfile {
     }
 
     private static void writeReport(Path path) {
+        recordObservedRuntime();
         Properties report = new Properties();
         report.setProperty("profile", selected() == null ? "" : selected());
         report.setProperty("requiredMods", String.join(",", requiredMods()));
+        report.setProperty("missingRequiredMods", String.join(",", MISSING_REQUIRED_MODS));
         report.setProperty("expectedVersions", System.getProperty(EXPECTED_VERSIONS_PROPERTY, ""));
         report.setProperty("forbiddenMods", String.join(",", forbiddenMods()));
         StringBuilder observed = new StringBuilder();

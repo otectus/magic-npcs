@@ -31,13 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SuppressWarnings("deprecation")
 class ActorPolicyTest {
 
-    private static final ResourceLocation MCA_MALE = new ResourceLocation("mca", "male_villager");
-    private static final ResourceLocation MCA_FEMALE = new ResourceLocation("mca", "female_villager");
-    private static final ResourceLocation VILLAGER = new ResourceLocation("minecraft", "villager");
-    private static final ResourceLocation RECRUIT = new ResourceLocation("recruits", "recruit");
-    private static final ResourceLocation GUARD_ROLE = new ResourceLocation("magicnpcs", "role/guard");
-    private static final ResourceLocation ARCHER_ROLE = new ResourceLocation("magicnpcs", "role/archer");
-    private static final ResourceLocation HOME_LIB = new ResourceLocation("magicnpcs", "home/library");
+    private static final ResourceLocation MCA_MALE = ResourceLocation.fromNamespaceAndPath("mca", "male_villager");
+    private static final ResourceLocation MCA_FEMALE = ResourceLocation.fromNamespaceAndPath("mca", "female_villager");
+    private static final ResourceLocation VILLAGER = ResourceLocation.fromNamespaceAndPath("minecraft", "villager");
+    private static final ResourceLocation RECRUIT = ResourceLocation.fromNamespaceAndPath("recruits", "recruit");
+    private static final ResourceLocation GUARD_ROLE = ResourceLocation.fromNamespaceAndPath("magicnpcs", "role/guard");
+    private static final ResourceLocation ARCHER_ROLE = ResourceLocation.fromNamespaceAndPath("magicnpcs", "role/archer");
+    private static final ResourceLocation HOME_LIB = ResourceLocation.fromNamespaceAndPath("magicnpcs", "home/library");
 
     @Test
     void hardTypeGateRefusesEmptyBucketWhenDisabledOrCompatOff() {
@@ -146,16 +146,16 @@ class ActorPolicyTest {
 
     @Test
     void allowTrainingDefaultsToTrueOnlyForBuiltInRecruits() {
-        LoadoutEntry e = new LoadoutEntry(new ResourceLocation("irons_spellbooks", "magic_missile"),
+        LoadoutEntry e = new LoadoutEntry(ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0, 16, 1.0, LoadoutEntry.Role.ATTACK);
         SpellcasterLoadout builtinRecruit = new SpellcasterLoadout(RECRUIT, null, 80, 8, List.of(e),
-                null, null, 1, new ResourceLocation("magicnpcs", "recruit"), false, true,
+                null, null, 1, ResourceLocation.fromNamespaceAndPath("magicnpcs", "recruit"), false, true,
                 LoadoutSourceTier.BUILT_IN, null, NativeAttackPolicy.COEXIST, null);
         assertTrue(builtinRecruit.allowTraining());
 
         // Pack override of the exact same ID has tier DATAPACK -> defaults false (§11 R09).
         SpellcasterLoadout packOverride = new SpellcasterLoadout(RECRUIT, null, 80, 8, List.of(e),
-                null, null, 1, new ResourceLocation("magicnpcs", "recruit"), false, true,
+                null, null, 1, ResourceLocation.fromNamespaceAndPath("magicnpcs", "recruit"), false, true,
                 LoadoutSourceTier.DATAPACK, null, NativeAttackPolicy.COEXIST, null);
         assertFalse(packOverride.allowTraining());
     }

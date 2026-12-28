@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class SpellSupportResolverTest {
 
-    private static final ResourceLocation IRONS_FIREBALL = new ResourceLocation("irons_spellbooks", "fireball");
-    private static final ResourceLocation ADDON_LANCE = new ResourceLocation("traveloptics", "tidal_lance");
-    private static final ResourceLocation MANIFEST_FILE = new ResourceLocation("traveloptics", "spells");
+    private static final ResourceLocation IRONS_FIREBALL = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fireball");
+    private static final ResourceLocation ADDON_LANCE = ResourceLocation.fromNamespaceAndPath("traveloptics", "tidal_lance");
+    private static final ResourceLocation MANIFEST_FILE = ResourceLocation.fromNamespaceAndPath("traveloptics", "spells");
 
     /** The built-in layer: it answers for Iron's only, with UNVERIFIED for a path it never reviewed. */
     private static final Function<ResourceLocation, SpellCapability> BUILTIN = id ->
@@ -69,7 +69,7 @@ class SpellSupportResolverTest {
     void theBuiltInTableBeatsNamespaceTrust() {
         // An Iron's spell we deliberately did not verify stays UNVERIFIED even with the namespace
         // trusted: the table already answered for it, and namespace trust is the weaker claim.
-        ResourceLocation unreviewed = new ResourceLocation("irons_spellbooks", "brand_new_spell");
+        ResourceLocation unreviewed = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "brand_new_spell");
         SpellSupportResolver.Verdict v = SpellSupportResolver.resolve(unreviewed, BUILTIN,
                 Map.of(), Map.of(), Set.of("irons_spellbooks"));
         assertEquals(SpellCapability.UNVERIFIED, v.capability());

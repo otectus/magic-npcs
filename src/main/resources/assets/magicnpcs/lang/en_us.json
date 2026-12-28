@@ -176,6 +176,18 @@
   "message.magicnpcs.refuse.special_profession": "This special resident role is inspect-only.",
   "message.magicnpcs.refuse.type_disabled": "This entity type is disabled in Magic NPCs config.",
 
+  "message.magicnpcs.commission.disabled": "Settlement mage commissioning is disabled or MCA: Kingdoms is unavailable.",
+  "message.magicnpcs.commission.no_settlement": "This unit is not inside a governed MCA: Kingdoms settlement.",
+  "message.magicnpcs.commission.no_authority": "Your settlement authority (%s) does not permit commissioning mages here.",
+  "message.magicnpcs.commission.role_denied": "Your role (%s) is not permitted to commission settlement mages.",
+  "message.magicnpcs.commission.not_military": "Only adult settlement guards/archers and owned recruits can be commissioned as mages.",
+  "message.magicnpcs.commission.rank_too_low": "This recruit must reach at least rank %s before commissioning.",
+  "message.magicnpcs.commission.school_disallowed": "School %s is not available for settlement mage commissioning.",
+  "message.magicnpcs.commission.already_assigned": "%s is already commissioned to %s.",
+  "message.magicnpcs.commission.no_target": "Look directly at a settlement guard or owned recruit within 5 blocks to commission them.",
+  "message.magicnpcs.commission.short_cost": "Commissioning requires %s × %s.",
+  "message.magicnpcs.commission.success": "Commissioned %s as a %s mage of %s.",
+
   "magicnpcs.configuration.enableSpellcasting": "Enable NPC spellcasting",
   "magicnpcs.configuration.castingGoalPriority": "Casting-goal priority",
   "magicnpcs.configuration.castingGoalUsesLookFlag": "Casting goal claims the LOOK flag",
@@ -192,6 +204,7 @@
   "magicnpcs.configuration.decisionIntervalTicks": "Cast decision interval (ticks)",
   "magicnpcs.configuration.castChance": "Cast chance (hesitation)",
   "magicnpcs.configuration.minCooldownTicks": "Minimum cooldown floor (ticks)",
+  "magicnpcs.configuration.globalCastCooldownTicks": "Shared per-caster recovery floor (ticks)",
   "magicnpcs.configuration.supportHealthThreshold": "Support-cast health threshold",
   "magicnpcs.configuration.supportOutOfCombat": "Support spells out of combat",
   "magicnpcs.configuration.supportOutOfCombatIntervalTicks": "Out-of-combat support interval (ticks)",
@@ -331,6 +344,14 @@
 
   "magicnpcs.configuration.performance.discoverPerTick": "Max discovery refreshes per tick",
   "magicnpcs.configuration.performance.aidScansPerTick": "Max new aid scans per tick",
+
+  "magicnpcs.configuration.kingdoms.mageCommissioningEnabled": "Enable Kingdoms settlement mage commissioning",
+  "magicnpcs.configuration.kingdoms.requiredAuthority": "Required Kingdoms settlement authority",
+  "magicnpcs.configuration.kingdoms.allowedRoles": "Allowed Kingdoms commissioning roles",
+  "magicnpcs.configuration.kingdoms.allowedMageSchools": "Allowed Kingdoms mage schools",
+  "magicnpcs.configuration.kingdoms.costItem": "Kingdoms mage commissioning cost item",
+  "magicnpcs.configuration.kingdoms.costCount": "Kingdoms mage commissioning cost count",
+  "magicnpcs.configuration.kingdoms.minRecruitRank": "Kingdoms commissioning min recruit rank",
 
   "magicnpcs.configuration.presentation.compact": "Compact School Tome layout",
   "magicnpcs.configuration.presentation.highContrast": "High-contrast School Tome palette",

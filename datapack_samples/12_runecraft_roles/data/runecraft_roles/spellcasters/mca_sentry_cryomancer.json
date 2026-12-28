@@ -1,0 +1,41 @@
+{
+  "_comment": "Role-scoped MCA Reborn adult archer sentry loadout (safe with mca.allowUnscopedLoadouts = false). Skipped cleanly if MCA Reborn is absent.",
+  "entity_type": "mca:female_villager",
+  "allow_training": true,
+  "pool_weight": 1,
+  "caster_chance": 0.3,
+  "max_mana": 110.0,
+  "mana_regen": 6.0,
+  "global_cast_cooldown": 45,
+  "conditions": {
+    "npc_traits": {
+      "all_of": [
+        "magicnpcs:resident/adult",
+        "magicnpcs:role/archer"
+      ]
+    }
+  },
+  "spells": [
+    {
+      "spell": "irons_spellbooks:icicle",
+      "level": 2,
+      "weight": 4,
+      "role": "attack",
+      "min_range": 5.0,
+      "max_range": 22.0,
+      "safety_radius": 1.5,
+      "windup": 8,
+      "cooldown": 100
+    },
+    {
+      "spell": "irons_spellbooks:heal",
+      "level": 1,
+      "weight": 2,
+      "role": "support",
+      "cooldown": 260,
+      "condition": {
+        "self_hp_below": 0.5
+      }
+    }
+  ]
+}

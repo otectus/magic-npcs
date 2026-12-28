@@ -128,7 +128,7 @@ final class EasyNpcDiagnostics {
                 continue;
             }
             names.add(entry.getId() + "@" + entry.getPriority());
-            if (EasyNpcSpellObjective.ID.toString().equals(entry.getId())) {
+            if (EasyNpcIntegration.CAST_SPELL_OBJECTIVE_ID.toString().equals(entry.getId())) {
                 ours = entry;
             }
         }
@@ -140,10 +140,10 @@ final class EasyNpcDiagnostics {
             out.detail("casting objective: absent. This NPC casts from a loadout or a school, not from "
                     + "an Easy NPC objective — which is fine, it is just the other route.");
         } else if (ours.isRegistered()) {
-            out.good("casting objective: " + EasyNpcSpellObjective.ID + " active at priority "
+            out.good("casting objective: " + EasyNpcIntegration.CAST_SPELL_OBJECTIVE_ID + " active at priority "
                     + ours.getPriority() + ".");
         } else {
-            out.warn("casting objective: " + EasyNpcSpellObjective.ID + " is present but has produced "
+            out.warn("casting objective: " + EasyNpcIntegration.CAST_SPELL_OBJECTIVE_ID + " is present but has produced "
                     + "no goal yet [EASYNPC_OBJECTIVE_UNFULFILLED] — this NPC has no loadout and no "
                     + "school, so there is nothing for it to cast. Easy NPC retries, so giving it "
                     + "either one is enough.");

@@ -28,18 +28,18 @@ import java.util.UUID;
  */
 public final class McaResidentView implements HostPolicyHooks.McaHook {
 
-    public static final ResourceLocation MALE_VILLAGER = new ResourceLocation("mca", "male_villager");
-    public static final ResourceLocation FEMALE_VILLAGER = new ResourceLocation("mca", "female_villager");
-    public static final ResourceLocation PEACEFUL_PERSONALITY = new ResourceLocation("mca", "peaceful");
+    public static final ResourceLocation MALE_VILLAGER = ResourceLocation.fromNamespaceAndPath("mca", "male_villager");
+    public static final ResourceLocation FEMALE_VILLAGER = ResourceLocation.fromNamespaceAndPath("mca", "female_villager");
+    public static final ResourceLocation PEACEFUL_PERSONALITY = ResourceLocation.fromNamespaceAndPath("mca", "peaceful");
 
     private static final Set<ResourceLocation> EXCLUDED_PROFESSIONS = Set.of(
-            new ResourceLocation("mca", "outlaw"),
-            new ResourceLocation("mca", "mercenary"),
-            new ResourceLocation("mca", "adventurer"),
-            new ResourceLocation("mca", "cultist")
+            ResourceLocation.fromNamespaceAndPath("mca", "outlaw"),
+            ResourceLocation.fromNamespaceAndPath("mca", "mercenary"),
+            ResourceLocation.fromNamespaceAndPath("mca", "adventurer"),
+            ResourceLocation.fromNamespaceAndPath("mca", "cultist")
     );
 
-    private static final ResourceLocation PROF_ARCHER = new ResourceLocation("mca", "archer");
+    private static final ResourceLocation PROF_ARCHER = ResourceLocation.fromNamespaceAndPath("mca", "archer");
 
     private final McaBinding binding;
 
@@ -344,37 +344,37 @@ public final class McaResidentView implements HostPolicyHooks.McaHook {
             return Set.of();
         }
         Set<ResourceLocation> out = new LinkedHashSet<>();
-        out.add(new ResourceLocation("magicnpcs", "resident/adult"));
+        out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "resident/adult"));
         if (binding.isGuard(mob)) {
             ResourceLocation prof = binding.getProfessionId(mob);
             if (PROF_ARCHER.equals(prof)) {
-                out.add(new ResourceLocation("magicnpcs", "role/archer"));
+                out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "role/archer"));
             } else {
-                out.add(new ResourceLocation("magicnpcs", "role/guard"));
+                out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "role/guard"));
             }
         } else if (!isExcludedSpecialProfession(mob)) {
-            out.add(new ResourceLocation("magicnpcs", "role/civilian"));
+            out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "role/civilian"));
         }
         Optional<Object> v = binding.getHomeVillage(mob);
         if (v.isPresent()) {
             if (binding.villageHasBuilding(v.get(), "library")) {
-                out.add(new ResourceLocation("magicnpcs", "home/library"));
+                out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "home/library"));
             }
             if (binding.villageHasBuilding(v.get(), "infirmary")) {
-                out.add(new ResourceLocation("magicnpcs", "home/infirmary"));
+                out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "home/infirmary"));
             }
             if (binding.villageHasBuilding(v.get(), "armory")) {
-                out.add(new ResourceLocation("magicnpcs", "home/armory"));
+                out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "home/armory"));
             }
         }
         if (binding.hasTrait(mob, binding.traitAthletic)) {
-            out.add(new ResourceLocation("magicnpcs", "trait/athletic"));
+            out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "trait/athletic"));
         }
         if (binding.hasTrait(mob, binding.traitLeftHanded)) {
-            out.add(new ResourceLocation("magicnpcs", "trait/left_handed"));
+            out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "trait/left_handed"));
         }
         if (binding.hasTrait(mob, binding.traitTough)) {
-            out.add(new ResourceLocation("magicnpcs", "trait/tough"));
+            out.add(ResourceLocation.fromNamespaceAndPath("magicnpcs", "trait/tough"));
         }
         return Set.copyOf(out);
     }

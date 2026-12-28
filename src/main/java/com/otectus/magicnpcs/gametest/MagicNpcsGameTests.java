@@ -29,8 +29,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.npc.Villager;
-import net.minecraftforge.gametest.GameTestHolder;
-import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * GameTest harness. Run with {@code ./gradlew runGameTestServer}; the
@@ -90,7 +90,7 @@ public final class MagicNpcsGameTests {
                   "entity_type": "magicnpcs_test_absent:thing",
                   "spells": [ { "spell": "irons_spellbooks:magic_missile" } ]
                 }""");
-        LoadoutRecord record = LoadoutParser.parse(new ResourceLocation("magicnpcs", "absent_mod_test"),
+        LoadoutRecord record = LoadoutParser.parse(ResourceLocation.fromNamespaceAndPath("magicnpcs", "absent_mod_test"),
                 json, "<gametest>", LoadoutSourceTier.DATAPACK, false, null, null,
                 LoadoutManager.liveChecks());
         if (record.status() != LoadoutRecord.Status.INAPPLICABLE) {
@@ -249,7 +249,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** W1: a wounded caster with no target self-heals. */
-    @GameTest(template = "platform", timeoutTicks = 400, required = false)
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "outOfCombatSupport")
     public static void woundedCasterHealsOutOfCombat(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "woundedCasterHealsOutOfCombat")) {
             return;
@@ -258,7 +258,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** W1 anti-loop guard: a full-health caster with no target never casts. */
-    @GameTest(template = "platform", timeoutTicks = 400, required = false)
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "outOfCombatSupport")
     public static void fullHealthCasterNeverCastsOutOfCombat(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "fullHealthCasterNeverCastsOutOfCombat")) {
             return;
@@ -267,7 +267,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** W1 acceptance criterion: ATTACK spells are never selected without a target. */
-    @GameTest(template = "platform", timeoutTicks = 400, required = false)
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "outOfCombatSupport")
     public static void attackSpellIsNeverCastWithoutATarget(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "attackSpellIsNeverCastWithoutATarget")) {
             return;
@@ -284,10 +284,10 @@ public final class MagicNpcsGameTests {
         IronsCastingTests.cooldownIsMeasuredInRealGameTicks(helper);
     }
 
-    /** Adapter path: a Villager Recruit casts (skips if Recruits is absent). */
-    @GameTest(template = "platform", timeoutTicks = 200, required = false)
+    /** Adapter path: a Villager Recruit casts (requires both Iron's and Recruits). */
+    @GameTest(template = "platform", timeoutTicks = 200, required = false, batch = "recruits")
     public static void recruitCasts(GameTestHelper helper) {
-        if (!PositiveProfile.require(helper, IronsCompat.MODID, "recruitCasts")) {
+        if (!PositiveProfile.requireAll(helper, "recruitCasts", IronsCompat.MODID, "recruits")) {
             return;
         }
         IronsCastingTests.recruitCasts(helper);
@@ -456,7 +456,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** 0.9.0: cast_time_multiplier 0.5 turns Gravity Fissure's 15-tick charge into 8 real ticks. */
-    @GameTest(template = "platform", timeoutTicks = 300, required = false)
+    @GameTest(template = "platform", timeoutTicks = 300, required = false, batch = "castTimeHalf")
     public static void gravityFissureHalfMultiplierCastsInEightTicks(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "gravityFissureHalfMultiplierCastsInEightTicks")) {
             return;
@@ -465,7 +465,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** 0.9.0: windup and an absolute cast_time are separate delays, and absolute beats the multiplier. */
-    @GameTest(template = "platform", timeoutTicks = 300, required = false)
+    @GameTest(template = "platform", timeoutTicks = 300, required = false, batch = "castTimeAbsolute")
     public static void gravityFissureAbsoluteSixWithWindupSix(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "gravityFissureAbsoluteSixWithWindupSix")) {
             return;
@@ -474,7 +474,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** 0.9.0: an entry with neither override charges for exactly Iron's effective cast time. */
-    @GameTest(template = "platform", timeoutTicks = 300, required = false)
+    @GameTest(template = "platform", timeoutTicks = 300, required = false, batch = "castTimeDefault")
     public static void noOverrideKeepsIronsEffectiveDuration(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "noOverrideKeepsIronsEffectiveDuration")) {
             return;
@@ -503,7 +503,7 @@ public final class MagicNpcsGameTests {
     // --- 0.9.0: out-of-combat SUPPORT regression coverage (ADR 0005) ---
 
     /** 0.9.0: a wounded caster with no target completes a self-heal and gains health. */
-    @GameTest(template = "platform", timeoutTicks = 400, required = false)
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "outOfCombatSupport")
     public static void woundedIdleCasterSelfHeals(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "woundedIdleCasterSelfHeals")) {
             return;
@@ -525,7 +525,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** 0.9.0: acquiring a target is served at the combat cadence, not the idle one. */
-    @GameTest(template = "platform", timeoutTicks = 400, required = false)
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "outOfCombatSupport")
     public static void targetAcquisitionUsesCombatCadence(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "targetAcquisitionUsesCombatCadence")) {
             return;
@@ -534,7 +534,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** 0.9.0: an out-of-combat self-heal plays no wind-up telegraph. */
-    @GameTest(template = "platform", timeoutTicks = 400, required = false)
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "outOfCombatSupport")
     public static void outOfCombatHealSkipsTelegraph(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "outOfCombatHealSkipsTelegraph")) {
             return;
@@ -543,7 +543,7 @@ public final class MagicNpcsGameTests {
     }
 
     /** 0.9.0: an idle caster with no mana waits for it, then heals. */
-    @GameTest(template = "platform", timeoutTicks = 400, required = false)
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "outOfCombatSupport")
     public static void outOfCombatHealWaitsForMana(GameTestHelper helper) {
         if (!PositiveProfile.require(helper, IronsCompat.MODID, "outOfCombatHealWaitsForMana")) {
             return;
@@ -612,13 +612,13 @@ public final class MagicNpcsGameTests {
             return;
         }
         var recipes = helper.getLevel().getServer().getRecipeManager();
-        if (recipes.byKey(new ResourceLocation("magicnpcs", "field_wrap")).isEmpty()) {
+        if (recipes.byKey(ResourceLocation.fromNamespaceAndPath("magicnpcs", "field_wrap")).isEmpty()) {
             helper.fail("missing magicnpcs:field_wrap recipe");
             return;
         }
         boolean hasIrons = IronsCompat.isLoaded();
-        boolean hasVanillaTome = recipes.byKey(new ResourceLocation("magicnpcs", "school_tome")).isPresent();
-        boolean hasIronsTome = recipes.byKey(new ResourceLocation("magicnpcs", "school_tome_irons")).isPresent();
+        boolean hasVanillaTome = recipes.byKey(ResourceLocation.fromNamespaceAndPath("magicnpcs", "school_tome")).isPresent();
+        boolean hasIronsTome = recipes.byKey(ResourceLocation.fromNamespaceAndPath("magicnpcs", "school_tome_irons")).isPresent();
         if (hasIrons && (!hasIronsTome || hasVanillaTome)) {
             helper.fail("with Iron's loaded expected school_tome_irons only; irons=" + hasIronsTome + " vanilla=" + hasVanillaTome);
             return;
@@ -628,44 +628,74 @@ public final class MagicNpcsGameTests {
             return;
         }
         var advs = helper.getLevel().getServer().getAdvancements();
-        if (advs.getAdvancement(FieldAdvancements.ROOT) == null
-                || advs.getAdvancement(FieldAdvancements.SUPPLY) == null
-                || advs.getAdvancement(FieldAdvancements.TEACH) == null
-                || advs.getAdvancement(FieldAdvancements.RESCUE) == null) {
+        if (advs.get(FieldAdvancements.ROOT) == null
+                || advs.get(FieldAdvancements.SUPPLY) == null
+                || advs.get(FieldAdvancements.TEACH) == null
+                || advs.get(FieldAdvancements.RESCUE) == null) {
             helper.fail("one or more unconditional field advancements missing");
             return;
         }
-        boolean hasLearnAdv = advs.getAdvancement(FieldAdvancements.LEARN) != null;
-        boolean hasDefendAdv = advs.getAdvancement(FieldAdvancements.DEFEND) != null;
+        boolean hasLearnAdv = advs.get(FieldAdvancements.LEARN) != null;
+        boolean hasDefendAdv = advs.get(FieldAdvancements.DEFEND) != null;
         if (hasIrons != hasLearnAdv || hasIrons != hasDefendAdv) {
             helper.fail("conditional Iron's advancements mismatch: hasIrons=" + hasIrons
                     + " learn=" + hasLearnAdv + " defend=" + hasDefendAdv);
             return;
         }
-        if (!MagicNpcsItems.FIELD_WRAP.isPresent() || !MagicNpcsItems.SCHOOL_TOME.isPresent()) {
+        if (!MagicNpcsItems.FIELD_WRAP.isBound() || !MagicNpcsItems.SCHOOL_TOME.isBound()) {
             helper.fail("expected both SCHOOL_TOME and FIELD_WRAP items registered");
             return;
         }
         helper.succeed();
     }
 
-    /** A20: read-only SchoolData/Loadout/ActorPolicy checks must NEVER allocate ForgeData NBT. */
+    /** A20: read-only SchoolData/Loadout/ActorPolicy checks must NEVER allocate NeoForgeData NBT. */
     @GameTest(template = "platform", timeoutTicks = 40)
     public static void readOnlyPolicyChecksNeverCreateForgeData(GameTestHelper helper) {
         if (!PositiveProfile.requireStandalone(helper, "readOnlyPolicyChecksNeverCreateForgeData")) {
             return;
         }
+        // 1. Live spawned villager: Magic NPCs' own read-only queries must never create persistentData or magicnpcs{}.
         Villager v = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 2, 2));
         v.setAge(0); // adult
+        boolean hadDataFromSpawnListeners = SchoolData.peekPersistentData(v) != null;
         SchoolData.mode(v);
         SchoolData.getSchool(v);
         SchoolData.hasRolled(v);
         LoadoutManager.peek(v);
         ActorPolicy.checkEligibility(v, false);
-        if (SchoolData.peekPersistentData(v) != null) {
-            helper.fail("read-only queries created ForgeData NBT on an untouched entity (A20 regression)");
+        if (SchoolData.hasPersistentRoot(v)) {
+            helper.fail("read-only queries created magicnpcs NBT root on an untouched entity (A20 regression)");
             return;
         }
+        if (!hadDataFromSpawnListeners && SchoolData.peekPersistentData(v) != null) {
+            helper.fail("read-only queries created NeoForgeData NBT on an untouched entity (A20 regression)");
+            return;
+        }
+
+        // 2. Guaranteed-clean unjoined villager (unaffected by third-party EntityJoinLevelEvent listeners):
+        //    persistentData must start null and stay null after all read-only queries.
+        Villager fresh = EntityType.VILLAGER.create(helper.getLevel());
+        if (fresh == null) {
+            helper.fail("could not instantiate fresh Villager for A20 check");
+            return;
+        }
+        fresh.setAge(0);
+        if (SchoolData.peekPersistentData(fresh) != null) {
+            helper.fail("freshly created Villager unexpectedly had NeoForgeData before queries");
+            return;
+        }
+        SchoolData.mode(fresh);
+        SchoolData.getSchool(fresh);
+        SchoolData.hasRolled(fresh);
+        LoadoutManager.peek(fresh);
+        ActorPolicy.checkEligibility(fresh, false);
+        if (SchoolData.peekPersistentData(fresh) != null) {
+            v.discard();
+            helper.fail("read-only queries allocated NeoForgeData NBT on a clean Villager (A20 regression)");
+            return;
+        }
+        v.discard();
         helper.succeed();
     }
 
@@ -714,7 +744,7 @@ public final class MagicNpcsGameTests {
         }
         ServerLevel sl = helper.getLevel();
         Mob v = spawnFieldCareHelper(helper, sl, new BlockPos(2, 2, 2));
-        v.setSecondsOnFire(15);
+        v.igniteForSeconds(15.0F);
         FieldRecords records = FieldRecords.get(sl);
         long now = sl.getServer().overworld().getGameTime();
         FieldRecords.ActorRecord ar = records.getOrCreateActor(v.getUUID(), ActorPolicy.identityDomain(v), sl.getSeed(), now);
@@ -741,7 +771,7 @@ public final class MagicNpcsGameTests {
      */
     private static Mob spawnFieldCareHelper(GameTestHelper helper, ServerLevel sl, BlockPos rel) {
         EntityType<?> mcaType = BuiltInRegistries.ENTITY_TYPE
-                .getOptional(new ResourceLocation("mca", "female_villager")).orElse(null);
+                .getOptional(ResourceLocation.fromNamespaceAndPath("mca", "female_villager")).orElse(null);
         if (mcaType != null) {
             var created = mcaType.create(sl);
             if (created instanceof Mob m) {
@@ -775,7 +805,7 @@ public final class MagicNpcsGameTests {
             helper.fail("expected operational McaHook");
             return;
         }
-        EntityType<?> mcaType = BuiltInRegistries.ENTITY_TYPE.getOptional(new ResourceLocation("mca", "female_villager"))
+        EntityType<?> mcaType = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("mca", "female_villager"))
                 .orElse(null);
         if (mcaType == null) {
             PositiveProfile.missingHostCapability(helper, "mcaBridgeStatusAndAdapterVerified",
@@ -802,7 +832,7 @@ public final class MagicNpcsGameTests {
             return;
         }
         // SE-007: ZombieVillagerEntityMCA must remain claimed (no casting) but NOT be treated as a living ally!
-        EntityType<?> zombieType = BuiltInRegistries.ENTITY_TYPE.getOptional(new ResourceLocation("mca", "male_zombie_villager"))
+        EntityType<?> zombieType = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("mca", "male_zombie_villager"))
                 .orElse(null);
         if (zombieType != null && zombieType.create(helper.getLevel()) instanceof Mob zombieMca) {
             zombieMca.setPos(abs.getX() + 2.5, abs.getY(), abs.getZ() + 0.5);
@@ -840,20 +870,224 @@ public final class MagicNpcsGameTests {
     /** Q28/R14: when Runecraft MCA companion mods are loaded, their server-side bridges bind cleanly. */
     @GameTest(template = "platform", timeoutTicks = 60, required = false, batch = "fieldCare")
     public static void mcaCompanionsBridgesOperationalVerified(GameTestHelper helper) {
-        if (!PositiveProfile.require(helper, "mcamobcompat", "mcaCompanionsBridgesOperationalVerified")) {
+        if (!PositiveProfile.requireAll(helper, "mcaCompanionsBridgesOperationalVerified",
+                "mca", "mcamobcompat", "mcacrime", "mcakingdoms", "mcaactivities")) {
             return;
         }
         for (String modId : new String[]{"mcamobcompat", "mcacrime", "mcakingdoms", "mcaactivities"}) {
-            if (!net.minecraftforge.fml.ModList.get().isLoaded(modId)) {
-                continue;
-            }
             BridgeStatus st = BridgeStatus.get(modId);
-            if (st == null || st.isQuarantined() || st.state() == BridgeStatus.State.ERROR
-                    || st.state() == BridgeStatus.State.UNSUPPORTED) {
-                helper.fail("expected healthy companion bridge for " + modId + ", got " + st);
+            if (st == null || !st.isOperational()) {
+                helper.fail("expected operational companion bridge for " + modId + ", got " + st);
                 return;
             }
         }
         helper.succeed();
+    }
+
+    // --- 0.9.4 Phase A (F-01): Death Tome reproduction & population soak -------------------------
+
+    @GameTest(template = "platform", timeoutTicks = 400, required = false, batch = "f01_single")
+    public static void deathTomeReportedLoadoutBaseline(GameTestHelper helper) {
+        if (!PositiveProfile.requireAll(helper, "deathTomeReportedLoadoutBaseline",
+                IronsCompat.MODID, "twilightforest")) {
+            return;
+        }
+        IronsCastingTests.deathTomeReportedLoadoutBaseline(helper);
+    }
+
+    @GameTest(template = "platform", timeoutTicks = 300, required = false, batch = "f01_soak")
+    public static void deathTomePopulationSoak(GameTestHelper helper) {
+        if (!PositiveProfile.requireAll(helper, "deathTomePopulationSoak",
+                IronsCompat.MODID, "twilightforest")) {
+            return;
+        }
+        IronsCastingTests.deathTomePopulationSoak(helper);
+    }
+
+    @GameTest(template = "platform", timeoutTicks = 220, required = false)
+    public static void sharedRecoveryFloorSpacesDistinctSpells(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID, "sharedRecoveryFloorSpacesDistinctSpells")) {
+            return;
+        }
+        IronsCastingTests.sharedRecoveryFloorSpacesDistinctSpells(helper);
+    }
+
+    @GameTest(template = "platform", timeoutTicks = 160, required = false)
+    public static void spellErrorBackoffIsolatesOneSpellWithoutBlockingOthers(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID,
+                "spellErrorBackoffIsolatesOneSpellWithoutBlockingOthers")) {
+            return;
+        }
+        IronsCastingTests.spellErrorBackoffIsolatesOneSpellWithoutBlockingOthers(helper);
+    }
+
+    @GameTest(template = "platform", timeoutTicks = 100, required = false)
+    public static void durableEconomySurvivesUnloadAndReload(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID, "durableEconomySurvivesUnloadAndReload")) {
+            return;
+        }
+        IronsCastingTests.durableEconomySurvivesUnloadAndReload(helper);
+    }
+
+    // --- 0.9.4 Phase B (F-02): Phased offensive encounters ---------------------------------------
+
+    @GameTest(template = "platform", timeoutTicks = 240, required = false, batch = "phasedBoss")
+    public static void phasedBossTransitionsWithoutResettingCooldownsOrMana(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID,
+                "phasedBossTransitionsWithoutResettingCooldownsOrMana")) {
+            return;
+        }
+        IronsCastingTests.phasedBossTransitionsWithoutResettingCooldownsOrMana(helper);
+    }
+
+    @GameTest(template = "platform", timeoutTicks = 160, required = false, batch = "hpGatedAttack")
+    public static void hpGatedAttackRequiresHostileTarget(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID, "hpGatedAttackRequiresHostileTarget")) {
+            return;
+        }
+        IronsCastingTests.hpGatedAttackRequiresHostileTarget(helper);
+    }
+
+    // --- 0.9.4 Phase C (F-03): Verified built-in add-on manifests --------------------------------
+
+    @GameTest(template = "platform", timeoutTicks = 120, required = false, batch = "addonManifests")
+    public static void verifiedAddonSpellsWorkOutOfBoxAndRespectOverridesAndReload(GameTestHelper helper) {
+        if (!PositiveProfile.requireAll(helper,
+                "verifiedAddonSpellsWorkOutOfBoxAndRespectOverridesAndReload",
+                IronsCompat.MODID, "iss_elden_ring", "aether_spellbooks")) {
+            return;
+        }
+        IronsCastingTests.verifiedAddonSpellsWorkOutOfBoxAndRespectOverridesAndReload(helper);
+    }
+
+    // --- 1.0.0 Phase D: MCA: Kingdoms settlement mage commissioning ------------------------------
+
+    @GameTest(template = "platform", timeoutTicks = 60, required = false, batch = "fieldCare")
+    public static void kingdomsCommissionBridgeAndAuthorityVerified(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, "mcakingdoms", "kingdomsCommissionBridgeAndAuthorityVerified")) {
+            return;
+        }
+        BridgeStatus status = BridgeStatus.get("mcakingdoms");
+        if (status == null || !status.isOperational()
+                || !status.capabilities().contains("mage_commissioning")) {
+            helper.fail("expected operational mcakingdoms bridge with mage_commissioning capability, got " + status);
+            return;
+        }
+        HostPolicyHooks.KingdomsHook hook = HostPolicyHooks.kingdoms().orElse(null);
+        if (hook == null) {
+            helper.fail("expected registered KingdomsHook");
+            return;
+        }
+        // Outside a governed settlement in the test world, queryAuthority must resolve cleanly as NO_SETTLEMENT
+        // (proving live SettlementAuthorityView binding works without throwing) and commission must refuse cleanly.
+        ServerLevel sl = helper.getLevel();
+        net.minecraft.world.entity.player.Player mock = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        if (mock instanceof net.minecraft.server.level.ServerPlayer sp) {
+            HostPolicyHooks.KingdomsHook.SettlementAuthority auth =
+                    hook.queryAuthority(sp, sl, helper.absolutePos(new BlockPos(2, 2, 2)));
+            if (!auth.available()) {
+                helper.fail("KingdomsHook.queryAuthority returned UNAVAILABLE on live mcakingdoms build");
+                return;
+            }
+            if (auth.settlementFound()) {
+                helper.fail("unexpected settlement found in empty GameTest world: " + auth);
+                return;
+            }
+        }
+        helper.succeed();
+    }
+
+    // --- 1.0.0 Pre-release Audit Regression GameTests --------------------------------------------
+
+    /** MN-AUD-019: Put out flames never wastes Field Wraps while the burning helper stands in a fire block. */
+    @GameTest(template = "platform", timeoutTicks = 140, batch = "fieldCareFireBlock")
+    public static void putOutFlamesSkipsHelperStandingInFireBlock(GameTestHelper helper) {
+        if (!PositiveProfile.requireStandalone(helper, "putOutFlamesSkipsHelperStandingInFireBlock")) {
+            return;
+        }
+        ServerLevel sl = helper.getLevel();
+        BlockPos baseRel = new BlockPos(1, 1, 1);
+        BlockPos fireRel = new BlockPos(1, 2, 1);
+        net.minecraft.world.level.block.state.BlockState oldBase = helper.getBlockState(baseRel);
+        helper.setBlock(baseRel, net.minecraft.world.level.block.Blocks.NETHERRACK);
+        helper.setBlock(fireRel, net.minecraft.world.level.block.Blocks.FIRE);
+
+        Mob v = spawnFieldCareHelper(helper, sl, fireRel);
+        v.setNoAi(false);
+        v.setInvulnerable(true);
+        var moveAttr = v.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        if (moveAttr != null) {
+            moveAttr.setBaseValue(0.0D);
+        }
+        v.igniteForSeconds(15.0F);
+
+        FieldRecords records = FieldRecords.get(sl);
+        long now = sl.getServer().overworld().getGameTime();
+        FieldRecords.ActorRecord ar = records.getOrCreateActor(
+                v.getUUID(), ActorPolicy.identityDomain(v), sl.getSeed(), now);
+        ar.equipLesson(LessonAction.PUT_OUT_FLAMES.builtInLessonId(), java.util.UUID.randomUUID());
+        ar.setWrapUses(2);
+        records.markModified();
+
+        helper.startSequence()
+                .thenIdle(35)
+                .thenExecute(() -> {
+                    if (ar.wrapUses() != 2) {
+                        v.discard();
+                        helper.setBlock(fireRel, net.minecraft.world.level.block.Blocks.AIR);
+                        helper.setBlock(baseRel, oldBase);
+                        helper.fail("Put out flames must not consume wraps while standing inside a fire block; remaining="
+                                + ar.wrapUses());
+                        return;
+                    }
+                    helper.setBlock(fireRel, net.minecraft.world.level.block.Blocks.AIR);
+                    helper.setBlock(baseRel, oldBase);
+                    v.igniteForSeconds(15.0F);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(ar.wrapUses() == 1 && !v.isOnFire(),
+                        "Once out of the fire block, Put out flames should spend 1 wrap and extinguish; remaining="
+                                + ar.wrapUses() + " burning=" + v.isOnFire()))
+                .thenExecute(v::discard)
+                .thenSucceed();
+    }
+
+    /** MN-AUD-012 / MN-AUD-018 / MN-AUD-024: positive Easy NPC entity adapter, BridgeStatus, and magicnpcs:cast action. */
+    @GameTest(template = "platform", timeoutTicks = 120, required = false, batch = "easyNpc")
+    public static void easyNpcAdapterAndCustomCastActionVerified(GameTestHelper helper) {
+        if (!PositiveProfile.requireAll(helper, "easyNpcAdapterAndCustomCastActionVerified",
+                IronsCompat.MODID, "easy_npc")) {
+            return;
+        }
+        IronsCastingTests.easyNpcAdapterAndCustomCastActionVerified(helper);
+    }
+
+    /** MN-AUD-001 / MN-AUD-007 / MN-AUD-017: phased loadout + global_cast_cooldown survive CasterReconciler.reconcile. */
+    @GameTest(template = "platform", timeoutTicks = 240, required = false, batch = "reconciledPhasedBoss")
+    public static void reconciledPhasedLoadoutPreservesPhasesAndGlobalCooldown(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID,
+                "reconciledPhasedLoadoutPreservesPhasesAndGlobalCooldown")) {
+            return;
+        }
+        IronsCastingTests.reconciledPhasedLoadoutPreservesPhasesAndGlobalCooldown(helper);
+    }
+
+    /** MN-AUD-006: TARGET_AREA ScorchSpell refuses when Iron's raycast center intercepts a protected ally mid-lane. */
+    @GameTest(template = "platform", timeoutTicks = 240, required = false, batch = "scorchLineOfFire")
+    public static void targetAreaScorchRefusesProtectedAllyAlongSightline(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID,
+                "targetAreaScorchRefusesProtectedAllyAlongSightline")) {
+            return;
+        }
+        IronsCastingTests.targetAreaScorchRefusesProtectedAllyAlongSightline(helper);
+    }
+
+    /** MN-AUD-002 / MN-AUD-015: Brigadier school commands parse unquoted namespaced IDs and obey live commandEnabled=false. */
+    @GameTest(template = "platform", timeoutTicks = 80, required = false, batch = "schoolCommandGate")
+    public static void schoolCommandsAcceptUnquotedIdsAndHonorCommandEnabledToggle(GameTestHelper helper) {
+        if (!PositiveProfile.require(helper, IronsCompat.MODID,
+                "schoolCommandsAcceptUnquotedIdsAndHonorCommandEnabledToggle")) {
+            return;
+        }
+        IronsCastingTests.schoolCommandsAcceptUnquotedIdsAndHonorCommandEnabledToggle(helper);
     }
 }

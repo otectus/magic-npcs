@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class LoadoutRecordTest {
 
-    private static final ResourceLocation ID = new ResourceLocation("mypack", "skeleton");
+    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("mypack", "skeleton");
 
     private static LoadoutRecord parse(String json) {
         JsonElement element = JsonParser.parseString(json);
@@ -78,9 +78,9 @@ class LoadoutRecordTest {
         // data path. 0.6.1 read the mandatory entity_type first and rejected exactly that file.
         LoadoutRecord record = LoadoutParser.parse(ID, JsonParser.parseString("{ \"enabled\": false }"),
                 "mypack", LoadoutSourceTier.DATAPACK, false,
-                new ResourceLocation("minecraft", "skeleton"), null, false);
+                ResourceLocation.fromNamespaceAndPath("minecraft", "skeleton"), null, false);
         assertEquals(LoadoutRecord.Status.SUPPRESSED, record.status());
-        assertEquals(new ResourceLocation("minecraft", "skeleton"), record.entityType());
+        assertEquals(ResourceLocation.fromNamespaceAndPath("minecraft", "skeleton"), record.entityType());
         assertNotNull(problem(record, "INFERRED_ENTITY_TYPE"),
                 "the inference must be recorded, not silent");
     }
@@ -238,10 +238,10 @@ class LoadoutRecordTest {
                 }""");
         assertEquals(LoadoutRecord.Status.ACTIVE, record.status());
         LoadoutConditions conditions = record.loadout().conditions();
-        assertEquals(java.util.Set.of(new ResourceLocation("customnpcs", "role/none")),
+        assertEquals(java.util.Set.of(ResourceLocation.fromNamespaceAndPath("customnpcs", "role/none")),
                 conditions.traitsAllOf());
         assertEquals(2, conditions.traitsAnyOf().size());
-        assertEquals(java.util.Set.of(new ResourceLocation("customnpcs", "job/farmer")),
+        assertEquals(java.util.Set.of(ResourceLocation.fromNamespaceAndPath("customnpcs", "job/farmer")),
                 conditions.traitsNoneOf());
     }
 

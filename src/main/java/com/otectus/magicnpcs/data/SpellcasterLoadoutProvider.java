@@ -52,7 +52,7 @@ public final class SpellcasterLoadoutProvider implements DataProvider {
             if (comment != null) {
                 json.addProperty("_comment", comment);
             }
-            futures.add(DataProvider.saveStable(cache, json, path.json(new ResourceLocation(MagicNpcs.MODID, name))));
+            futures.add(DataProvider.saveStable(cache, json, path.json(ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, name))));
         });
         return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new));
     }
@@ -83,7 +83,7 @@ public final class SpellcasterLoadoutProvider implements DataProvider {
                 attack(irons("fireball"), 2, 2, 6.0, 24.0, 4.0),
                 support(irons("haste"), 1, 1),
                 support(irons("heal"), 1, 1))));
-        out.put("guard", new SpellcasterLoadout(new ResourceLocation("guardvillagers", "guard"), 110, 9, List.of(
+        out.put("guard", new SpellcasterLoadout(ResourceLocation.fromNamespaceAndPath("guardvillagers", "guard"), 110, 9, List.of(
                 attack(irons("magic_missile"), 1, 3, 0.0, 18.0, 1.0),
                 attack(irons("guiding_bolt"), 1, 2, 4.0, 22.0, 1.0),
                 support(irons("heal"), 1, 1))));
@@ -91,7 +91,7 @@ public final class SpellcasterLoadoutProvider implements DataProvider {
         // default would hand spells to every guard-job NPC in an existing world without being asked.
         // It is here to be copied and to document the npc_traits gate against a real trait id.
         out.put("customnpcs_example", new SpellcasterLoadout(
-                new ResourceLocation(CUSTOMNPCS, "customnpc"), null, 110, 9, List.of(
+                ResourceLocation.fromNamespaceAndPath(CUSTOMNPCS, "customnpc"), null, 110, 9, List.of(
                         attack(irons("magic_missile"), 1, 3, 0.0, 18.0, 1.0),
                         attack(irons("guiding_bolt"), 1, 2, 4.0, 22.0, 1.0),
                         support(irons("heal"), 1, 1)),
@@ -109,7 +109,7 @@ public final class SpellcasterLoadoutProvider implements DataProvider {
     /** The one condition the example exists to show: "only NPCs whose CustomNPCs job is guard". */
     private static LoadoutConditions guardJobOnly() {
         return new LoadoutConditions(null, null, null, null, null, null, null, null, null,
-                Set.of(), Set.of(new ResourceLocation(CUSTOMNPCS, "job/guard")), Set.of());
+                Set.of(), Set.of(ResourceLocation.fromNamespaceAndPath(CUSTOMNPCS, "job/guard")), Set.of());
     }
 
     private static LoadoutEntry attack(ResourceLocation spell, int level, int weight, double min, double max, double safety) {
@@ -120,8 +120,8 @@ public final class SpellcasterLoadoutProvider implements DataProvider {
         return new LoadoutEntry(spell, level, weight, 0.0, 20.0, 1.5, LoadoutEntry.Role.SUPPORT);
     }
 
-    private static ResourceLocation irons(String path) { return new ResourceLocation(IRONS, path); }
-    private static ResourceLocation rec(String path) { return new ResourceLocation("recruits", path); }
+    private static ResourceLocation irons(String path) { return ResourceLocation.fromNamespaceAndPath(IRONS, path); }
+    private static ResourceLocation rec(String path) { return ResourceLocation.fromNamespaceAndPath("recruits", path); }
 
     @Override
     public String getName() {

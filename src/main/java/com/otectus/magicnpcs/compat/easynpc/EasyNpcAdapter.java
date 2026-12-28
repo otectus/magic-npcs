@@ -10,11 +10,13 @@ import de.markusbordihn.easynpc.entity.easynpc.data.OwnerDataCapable;
 import de.markusbordihn.easynpc.entity.easynpc.data.ProgressionDataCapable;
 import de.markusbordihn.easynpc.handler.FactionHandler;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -32,6 +34,9 @@ import java.util.UUID;
  */
 public final class EasyNpcAdapter implements NpcAdapter {
 
+    private static final ResourceLocation FRAMEWORK_ID =
+            ResourceLocation.fromNamespaceAndPath("easy_npc", "npc");
+
     /**
      * Slack around an Easy NPC's home position. Enough to sidestep for a firing angle, not enough to
      * abandon the post — the same reasoning as the Recruits adapter's hold leash, because it is the
@@ -42,6 +47,26 @@ public final class EasyNpcAdapter implements NpcAdapter {
     @Override
     public int priority() {
         return 100; // beat the generic owner/team adapter when an Easy NPC is also Ownable
+    }
+
+    @Override
+    public Optional<ResourceLocation> frameworkId() {
+        return Optional.of(FRAMEWORK_ID);
+    }
+
+    @Override
+    public Optional<UUID> ownerId(Mob mob) {
+        OwnerDataCapable<?> ownerData = ((EasyNPC<?>) mob).getEasyNPCOwnerData();
+        if (ownerData != null) {
+            UUID id = ownerData.getOwnerUUID();
+            if (id != null) {
+                return Optional.of(id);
+            }
+        }
+        if (mob instanceof OwnableEntity ownable) {
+            return Optional.ofNullable(ownable.getOwnerUUID());
+        }
+        return Optional.empty();
     }
 
     /**
@@ -155,9 +180,16 @@ public final class EasyNpcAdapter implements NpcAdapter {
             // player is offline, which is exactly when a pack of NPCs would otherwise blast each
             // other (the same defect the generic owner/team adapter was fixed for in B14).
             UUID ownerId = ownerData.getOwnerUUID();
-            if (ownerId != null && other instanceof OwnableEntity ownable
-                    && ownerId.equals(ownable.getOwnerUUID())) {
-                return true; // a sibling NPC belonging to the same owner
+            if (ownerId != null) {
+                if (other instanceof EasyNPC<?> otherEasy) {
+                    OwnerDataCapable<?> otherOwner = otherEasy.getEasyNPCOwnerData();
+                    if (otherOwner != null && ownerId.equals(otherOwner.getOwnerUUID())) {
+                        return true;
+                    }
+                }
+                if (other instanceof OwnableEntity ownable && ownerId.equals(ownable.getOwnerUUID())) {
+                    return true; // a sibling NPC or pet belonging to the same owner
+                }
             }
         }
         return sameFaction(npc, other);

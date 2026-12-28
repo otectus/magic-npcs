@@ -5,7 +5,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 
 /**
  * Puts the School Tome in CustomNPCs' own creative tab, next to the tools it belongs with.
@@ -21,7 +21,7 @@ import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 public final class CustomNpcsCreativeTab {
 
     private static final ResourceKey<CreativeModeTab> CUSTOMNPCS_TAB =
-            ResourceKey.create(Registries.CREATIVE_MODE_TAB, new ResourceLocation("customnpcs", "cnpcs"));
+            ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath("customnpcs", "cnpcs"));
 
     private CustomNpcsCreativeTab() {}
 

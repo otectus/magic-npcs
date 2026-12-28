@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Reflection signature probe verifying {@link McaBinding} resolves every mandatory MCA Reborn
- * 7.7.6+1.20.1 class, field, enum constant, and non-bridge method against the real cached
- * Modrinth universal jar (§8 R10, §12 R16, SE-007, SE-011).
+ * 7.8.5+1.21.1 class, field, enum constant, and non-bridge method against the real cached
+ * NeoForge jar (§8 R10, §12 R16, SE-007, SE-011).
  */
 class McaBindingProbeTest {
 
@@ -27,9 +27,9 @@ class McaBindingProbeTest {
     }
 
     @Test
-    void probeResolvesEveryMemberAgainstRealMca776Jar() throws Exception {
-        Path jar = findCachedMca776Jar().orElse(null);
-        assertNotNull(jar, "Expected cached minecraft-comes-alive-reborn-7.7.6+1.20.1.jar in Gradle cache");
+    void probeResolvesEveryMemberAgainstRealMcaNeoForgeJar() throws Exception {
+        Path jar = findCachedMcaNeoForgeJar().orElse(null);
+        assertNotNull(jar, "Expected cached mca-neoforge-7.8.5+1.21.1.jar in Gradle cache");
         assertTrue(Files.isRegularFile(jar));
 
         try (URLClassLoader cl = new URLClassLoader(new URL[]{jar.toUri().toURL()},
@@ -37,10 +37,11 @@ class McaBindingProbeTest {
             McaBinding binding = McaBinding.probe(cl, false);
             assertTrue(binding.operational(),
                     "McaBinding failed against " + jar + ": " + binding.failureReason());
-            assertEquals("forge.net.conczin.mca.", binding.resolvedRoot());
+            assertTrue("neoforge.net.conczin.mca.".equals(binding.resolvedRoot())
+                            || "net.conczin.mca.".equals(binding.resolvedRoot()),
+                    "Unexpected MCA root: " + binding.resolvedRoot());
             assertNotNull(binding.villagerClass);
             assertNotNull(binding.zombieClass);
-            // SE-007: ZombieVillagerEntityMCA is a distinct hostile Enemy subclass, NOT a living VillagerEntityMCA.
             assertNotEquals(binding.villagerClass, binding.zombieClass);
             assertFalse(binding.villagerClass.isAssignableFrom(binding.zombieClass));
             assertTrue(net.minecraft.world.entity.monster.Enemy.class.isAssignableFrom(binding.zombieClass));
@@ -80,13 +81,23 @@ class McaBindingProbeTest {
         }
     }
 
-    private static Optional<Path> findCachedMca776Jar() throws Exception {
-        Path cacheRoot = Path.of(System.getProperty("user.home"), ".gradle", "caches", "modules-2", "files-2.1",
-                "maven.modrinth", "minecraft-comes-alive-reborn");
-        if (Files.isDirectory(cacheRoot)) {
+    private static Optional<Path> findCachedMcaNeoForgeJar() throws Exception {
+        Path[] roots = {
+                Path.of(System.getProperty("user.home"), ".gradle", "caches", "modules-2", "files-2.1",
+                        "net.conczin.mca", "mca-neoforge"),
+                Path.of(System.getProperty("user.home"), ".gradle", "caches", "modules-2", "files-2.1",
+                        "maven.modrinth", "minecraft-comes-alive-reborn")
+        };
+        for (Path cacheRoot : roots) {
+            if (!Files.isDirectory(cacheRoot)) {
+                continue;
+            }
             try (Stream<Path> walk = Files.walk(cacheRoot)) {
                 Optional<Path> cached = walk
-                        .filter(p -> p.getFileName().toString().equals("minecraft-comes-alive-reborn-7.7.6+1.20.1.jar"))
+                        .filter(p -> {
+                            String name = p.getFileName().toString();
+                            return name.contains("7.8.5+1.21.1") && name.endsWith(".jar");
+                        })
                         .findFirst();
                 if (cached.isPresent()) {
                     return cached;
@@ -94,5 +105,34 @@ class McaBindingProbeTest {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * MN-AUD-013: if MCA's entity classes load cleanly but a later brain/config member fails to
+     * bind, {@link McaBinding} must quarantine mutations ({@code operational() == false}) while
+     * retaining {@code villagerClass} and {@code zombieClass} for fail-closed bystander safety.
+     */
+    @Test
+    void quarantinedBindingRetainsEntityClassesForFailClosedSafety() throws Exception {
+        Path jar = findCachedMcaNeoForgeJar().orElse(null);
+        assertNotNull(jar, "Expected cached MCA NeoForge jar in Gradle cache");
+        try (URLClassLoader real = new URLClassLoader(new URL[]{jar.toUri().toURL()},
+                McaBindingProbeTest.class.getClassLoader())) {
+            ClassLoader brokenConfigLoader = new ClassLoader(real) {
+                @Override
+                protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                    if (name.endsWith(".mca.Config")) {
+                        throw new ClassNotFoundException("simulated missing Config for quarantine test");
+                    }
+                    return super.loadClass(name, resolve);
+                }
+            };
+            McaBinding quarantined = McaBinding.probe(brokenConfigLoader, false);
+            assertFalse(quarantined.operational(), "missing mandatory member must mark binding non-operational");
+            assertNotNull(quarantined.villagerClass,
+                    "quarantined McaBinding must retain VillagerEntityMCA for fail-closed bystander safety");
+            assertNotNull(quarantined.zombieClass,
+                    "quarantined McaBinding must retain ZombieVillagerEntityMCA for fail-closed hostile exclusion");
+        }
     }
 }

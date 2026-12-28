@@ -4,8 +4,8 @@ import com.otectus.magicnpcs.core.spell.CapabilityOverrides;
 import com.otectus.magicnpcs.core.spell.SpellCapability;
 import com.otectus.magicnpcs.core.spell.SpellIdFilter;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.common.ForgeConfigSpec;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.fml.ModList;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,110 +31,111 @@ import java.util.regex.PatternSyntaxException;
  *
  * <p>Iron's-free and Recruits-free, so both specs register and load even without those mods present.
  * Every accessor that may be called before a spec is loaded guards on {@code isLoaded()} — a
- * {@code ForgeConfigSpec} read before load throws.
+ * {@code ModConfigSpec} read before load throws.
  */
 public final class MagicNpcsConfig {
-    public static final ForgeConfigSpec SPEC;
-    public static final ForgeConfigSpec COMMON_SPEC;
-    public static final ForgeConfigSpec CLIENT_SPEC;
+    public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec COMMON_SPEC;
+    public static final ModConfigSpec CLIENT_SPEC;
 
     // --- general (server) ---
-    public static final ForgeConfigSpec.BooleanValue ENABLE_SPELLCASTING;
-    public static final ForgeConfigSpec.IntValue CASTING_GOAL_PRIORITY;
-    public static final ForgeConfigSpec.BooleanValue CASTING_GOAL_USES_LOOK_FLAG;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> DISABLED_ENTITY_TYPES;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SUPPRESSIBLE_ATTACK_GOALS;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> ATTACK_GOAL_NAME_PATTERNS;
-    public static final ForgeConfigSpec.BooleanValue STRICT_LOADOUT_SCHEMA;
-    public static final ForgeConfigSpec.IntValue RECONCILE_BATCH_SIZE;
+    public static final ModConfigSpec.BooleanValue ENABLE_SPELLCASTING;
+    public static final ModConfigSpec.IntValue CASTING_GOAL_PRIORITY;
+    public static final ModConfigSpec.BooleanValue CASTING_GOAL_USES_LOOK_FLAG;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> DISABLED_ENTITY_TYPES;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SUPPRESSIBLE_ATTACK_GOALS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> ATTACK_GOAL_NAME_PATTERNS;
+    public static final ModConfigSpec.BooleanValue STRICT_LOADOUT_SCHEMA;
+    public static final ModConfigSpec.IntValue RECONCILE_BATCH_SIZE;
     /** @deprecated moved to {@code magicnpcs-common.toml}; read for one release. Use {@link #debugLogging()}. */
     @Deprecated
-    public static final ForgeConfigSpec.BooleanValue LEGACY_DEBUG_LOGGING;
+    public static final ModConfigSpec.BooleanValue LEGACY_DEBUG_LOGGING;
 
     // --- general (common) ---
-    public static final ForgeConfigSpec.BooleanValue COMMON_DEBUG_LOGGING;
+    public static final ModConfigSpec.BooleanValue COMMON_DEBUG_LOGGING;
 
     // --- balance ---
-    public static final ForgeConfigSpec.DoubleValue MANA_MULTIPLIER;
-    public static final ForgeConfigSpec.DoubleValue COOLDOWN_MULTIPLIER;
-    public static final ForgeConfigSpec.DoubleValue REGEN_MULTIPLIER;
-    public static final ForgeConfigSpec.IntValue DECISION_INTERVAL_TICKS;
-    public static final ForgeConfigSpec.DoubleValue CAST_CHANCE;
-    public static final ForgeConfigSpec.IntValue MIN_COOLDOWN_TICKS;
-    public static final ForgeConfigSpec.DoubleValue SUPPORT_HEALTH_THRESHOLD;
-    public static final ForgeConfigSpec.BooleanValue SUPPORT_OUT_OF_COMBAT;
-    public static final ForgeConfigSpec.IntValue SUPPORT_OUT_OF_COMBAT_INTERVAL_TICKS;
-    public static final ForgeConfigSpec.BooleanValue FRIENDLY_FIRE_CHECK;
-    public static final ForgeConfigSpec.BooleanValue PEACEFUL_DISABLES_CASTING;
-    public static final ForgeConfigSpec.BooleanValue DIFFICULTY_SCALING;
-    public static final ForgeConfigSpec.BooleanValue CASTER_MOVEMENT;
-    public static final ForgeConfigSpec.DoubleValue CASTER_MOVEMENT_SPEED;
-    public static final ForgeConfigSpec.DoubleValue RANK_LEVEL_PER_RANK;
-    public static final ForgeConfigSpec.IntValue RANK_LEVEL_MAX_BONUS;
+    public static final ModConfigSpec.DoubleValue MANA_MULTIPLIER;
+    public static final ModConfigSpec.DoubleValue COOLDOWN_MULTIPLIER;
+    public static final ModConfigSpec.DoubleValue REGEN_MULTIPLIER;
+    public static final ModConfigSpec.IntValue DECISION_INTERVAL_TICKS;
+    public static final ModConfigSpec.DoubleValue CAST_CHANCE;
+    public static final ModConfigSpec.IntValue MIN_COOLDOWN_TICKS;
+    public static final ModConfigSpec.IntValue GLOBAL_CAST_COOLDOWN_TICKS;
+    public static final ModConfigSpec.DoubleValue SUPPORT_HEALTH_THRESHOLD;
+    public static final ModConfigSpec.BooleanValue SUPPORT_OUT_OF_COMBAT;
+    public static final ModConfigSpec.IntValue SUPPORT_OUT_OF_COMBAT_INTERVAL_TICKS;
+    public static final ModConfigSpec.BooleanValue FRIENDLY_FIRE_CHECK;
+    public static final ModConfigSpec.BooleanValue PEACEFUL_DISABLES_CASTING;
+    public static final ModConfigSpec.BooleanValue DIFFICULTY_SCALING;
+    public static final ModConfigSpec.BooleanValue CASTER_MOVEMENT;
+    public static final ModConfigSpec.DoubleValue CASTER_MOVEMENT_SPEED;
+    public static final ModConfigSpec.DoubleValue RANK_LEVEL_PER_RANK;
+    public static final ModConfigSpec.IntValue RANK_LEVEL_MAX_BONUS;
 
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SPELL_BLACKLIST;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SPELL_WHITELIST;
-    public static final ForgeConfigSpec.BooleanValue ALLOW_UNVERIFIED_SPELLS;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SPELL_TRUSTED_NAMESPACES;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SPELL_CAPABILITY_OVERRIDES;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SPELL_BLACKLIST;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SPELL_WHITELIST;
+    public static final ModConfigSpec.BooleanValue ALLOW_UNVERIFIED_SPELLS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SPELL_TRUSTED_NAMESPACES;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SPELL_CAPABILITY_OVERRIDES;
 
     /** Parsed views of the two list-valued spell settings; dropped by {@link #invalidateCaches()}. */
     private static volatile Set<String> trustedNamespacesCache;
     private static volatile Map<ResourceLocation, SpellCapability> capabilityOverridesCache;
     /** Compiled {@code general.attackGoalNamePatterns}; dropped by {@link #invalidateCaches()}. */
     private static volatile List<Pattern> attackGoalNamePatternsCache;
-    public static final ForgeConfigSpec.BooleanValue REQUIRE_LINE_OF_SIGHT;
-    public static final ForgeConfigSpec.IntValue CAST_WINDUP_TICKS;
-    public static final ForgeConfigSpec.BooleanValue PROTECT_BYSTANDERS;
-    public static final ForgeConfigSpec.BooleanValue PROTECT_TARGETED_PLAYERS;
-    public static final ForgeConfigSpec.BooleanValue PROTECT_OWNERS;
-    public static final ForgeConfigSpec.BooleanValue PROTECT_RAID_ALLIES;
-    public static final ForgeConfigSpec.BooleanValue SITTING_PETS_MAY_CAST;
-    public static final ForgeConfigSpec.BooleanValue REQUIRE_SPELL_FOCUS;
-    public static final ForgeConfigSpec.DoubleValue SPAWN_WITH_GEAR_CHANCE;
-    public static final ForgeConfigSpec.BooleanValue REACTIVE_CASTING_ENABLED;
-    public static final ForgeConfigSpec.DoubleValue MATCHED_CONDITION_WEIGHT_BONUS;
-    public static final ForgeConfigSpec.BooleanValue FEEDBACK_TELEGRAPHS;
-    public static final ForgeConfigSpec.BooleanValue FEEDBACK_SCHOOL_PARTICLES;
-    public static final ForgeConfigSpec.BooleanValue FEEDBACK_TELEGRAPH_GLOW;
-    public static final ForgeConfigSpec.DoubleValue FEEDBACK_TELEGRAPH_VOLUME;
-    public static final ForgeConfigSpec.IntValue FEEDBACK_MIN_DANGER_TIER;
-    public static final ForgeConfigSpec.BooleanValue RECRUITS_INTEGRATION_ENABLED;
-    public static final ForgeConfigSpec.DoubleValue RECRUITS_MANA_PER_LEVEL;
-    public static final ForgeConfigSpec.BooleanValue EASYNPC_INTEGRATION_ENABLED;
-    public static final ForgeConfigSpec.DoubleValue EASYNPC_MANA_PER_LEVEL;
-    public static final ForgeConfigSpec.BooleanValue EASYNPC_USE_OBJECTIVE;
-    public static final ForgeConfigSpec.BooleanValue EASYNPC_RESPECT_FACTIONS;
+    public static final ModConfigSpec.BooleanValue REQUIRE_LINE_OF_SIGHT;
+    public static final ModConfigSpec.IntValue CAST_WINDUP_TICKS;
+    public static final ModConfigSpec.BooleanValue PROTECT_BYSTANDERS;
+    public static final ModConfigSpec.BooleanValue PROTECT_TARGETED_PLAYERS;
+    public static final ModConfigSpec.BooleanValue PROTECT_OWNERS;
+    public static final ModConfigSpec.BooleanValue PROTECT_RAID_ALLIES;
+    public static final ModConfigSpec.BooleanValue SITTING_PETS_MAY_CAST;
+    public static final ModConfigSpec.BooleanValue REQUIRE_SPELL_FOCUS;
+    public static final ModConfigSpec.DoubleValue SPAWN_WITH_GEAR_CHANCE;
+    public static final ModConfigSpec.BooleanValue REACTIVE_CASTING_ENABLED;
+    public static final ModConfigSpec.DoubleValue MATCHED_CONDITION_WEIGHT_BONUS;
+    public static final ModConfigSpec.BooleanValue FEEDBACK_TELEGRAPHS;
+    public static final ModConfigSpec.BooleanValue FEEDBACK_SCHOOL_PARTICLES;
+    public static final ModConfigSpec.BooleanValue FEEDBACK_TELEGRAPH_GLOW;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_TELEGRAPH_VOLUME;
+    public static final ModConfigSpec.IntValue FEEDBACK_MIN_DANGER_TIER;
+    public static final ModConfigSpec.BooleanValue RECRUITS_INTEGRATION_ENABLED;
+    public static final ModConfigSpec.DoubleValue RECRUITS_MANA_PER_LEVEL;
+    public static final ModConfigSpec.BooleanValue EASYNPC_INTEGRATION_ENABLED;
+    public static final ModConfigSpec.DoubleValue EASYNPC_MANA_PER_LEVEL;
+    public static final ModConfigSpec.BooleanValue EASYNPC_USE_OBJECTIVE;
+    public static final ModConfigSpec.BooleanValue EASYNPC_RESPECT_FACTIONS;
 
     // CustomNPCs. The two COMMON values are installation facts (is the bridge wired at all, may
     // scripts reach it); everything else is per-world balance and lives in the SERVER spec.
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_BRIDGE_ENABLED;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_GLOBAL_ENABLED;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_REPAIR_AFTER_AI_REBUILD;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_RESPECT_FACTIONS;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_PAUSE_DURING_DIALOG;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> CUSTOMNPCS_BLOCKED_JOBS;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> CUSTOMNPCS_BLOCKED_ROLES;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_EMIT_SCRIPT_TRIGGERS;
-    public static final ForgeConfigSpec.IntValue CUSTOMNPCS_SCRIPT_TRIGGER_ID;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_MAILBOX_ENABLED;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_MUTATIONS_ENABLED;
-    public static final ForgeConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_CANCEL_HANDSHAKE_ENABLED;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_BRIDGE_ENABLED;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_GLOBAL_ENABLED;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_REPAIR_AFTER_AI_REBUILD;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_RESPECT_FACTIONS;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_PAUSE_DURING_DIALOG;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> CUSTOMNPCS_BLOCKED_JOBS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> CUSTOMNPCS_BLOCKED_ROLES;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_EMIT_SCRIPT_TRIGGERS;
+    public static final ModConfigSpec.IntValue CUSTOMNPCS_SCRIPT_TRIGGER_ID;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_MAILBOX_ENABLED;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_MUTATIONS_ENABLED;
+    public static final ModConfigSpec.BooleanValue CUSTOMNPCS_SCRIPT_CANCEL_HANDSHAKE_ENABLED;
 
     // Per-mod compat toggles for NPC mods we cannot compile against. They gate
     // whether datapack loadouts targeting that mod's entity-type namespace apply.
     // Conservative: default OFF, so a modpack author opts in deliberately.
     // Live in the COMMON spec (0.6.0) — "which mods are installed" is a pack-level
     // fact, not per-world balance. The SERVER copies are legacy fallbacks.
-    private static final Map<String, ForgeConfigSpec.BooleanValue> NAMESPACE_TOGGLES;
-    private static final Map<String, ForgeConfigSpec.BooleanValue> LEGACY_NAMESPACE_TOGGLES;
+    private static final Map<String, ModConfigSpec.BooleanValue> NAMESPACE_TOGGLES;
+    private static final Map<String, ModConfigSpec.BooleanValue> LEGACY_NAMESPACE_TOGGLES;
 
     /**
      * Per-loadout toggles for the loadouts Magic NPCs itself ships (0.6.0, restored in 0.6.2 — audit
      * REL-002). Keyed by the built-in loadout's file name. Turning one off is equivalent to shipping a
      * datapack that disables it, without the datapack.
      */
-    private static final Map<String, ForgeConfigSpec.BooleanValue> BUILTIN_LOADOUTS;
+    private static final Map<String, ModConfigSpec.BooleanValue> BUILTIN_LOADOUTS;
 
     /** The loadouts shipped in this jar's own data pack: {file name, entity type, display name}. */
     private static final String[][] BUILTIN_LOADOUT_FILES = {
@@ -162,89 +163,98 @@ public final class MagicNpcsConfig {
     };
 
     // --- Magic schools: per-individual school assignment for recruits & villagers ---
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_ENABLED;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_ALLOWED;
-    public static final ForgeConfigSpec.ConfigValue<String> SCHOOLS_MAX_RARITY;
-    public static final ForgeConfigSpec.IntValue SCHOOLS_MAX_SPELL_LEVEL;
-    public static final ForgeConfigSpec.IntValue SCHOOLS_SPELLS_PER_SCHOOL;
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_INCLUDE_SUPPORT;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_SUPPORT_IDS;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_ALLOWED_CAST_TYPES;
-    public static final ForgeConfigSpec.ConfigValue<String> SCHOOLS_WEIGHTING_MODE;
-    public static final ForgeConfigSpec.DoubleValue SCHOOLS_ATTACK_MAX_RANGE;
-    public static final ForgeConfigSpec.DoubleValue SCHOOLS_BASE_MAX_MANA;
-    public static final ForgeConfigSpec.DoubleValue SCHOOLS_BASE_MANA_REGEN;
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_SCHOOL_AWARE_FOCUS;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_ENABLED;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_ALLOWED;
+    public static final ModConfigSpec.ConfigValue<String> SCHOOLS_MAX_RARITY;
+    public static final ModConfigSpec.IntValue SCHOOLS_MAX_SPELL_LEVEL;
+    public static final ModConfigSpec.IntValue SCHOOLS_SPELLS_PER_SCHOOL;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_INCLUDE_SUPPORT;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_SUPPORT_IDS;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_ALLOWED_CAST_TYPES;
+    public static final ModConfigSpec.ConfigValue<String> SCHOOLS_WEIGHTING_MODE;
+    public static final ModConfigSpec.DoubleValue SCHOOLS_ATTACK_MAX_RANGE;
+    public static final ModConfigSpec.DoubleValue SCHOOLS_BASE_MAX_MANA;
+    public static final ModConfigSpec.DoubleValue SCHOOLS_BASE_MANA_REGEN;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_SCHOOL_AWARE_FOCUS;
 
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_RECRUITS_ENABLED;
-    public static final ForgeConfigSpec.DoubleValue SCHOOLS_RECRUITS_CASTER_CHANCE;
-    public static final ForgeConfigSpec.ConfigValue<String> SCHOOLS_RECRUITS_MODE;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_RECRUITS_TYPE_SCHOOLS;
-    public static final ForgeConfigSpec.IntValue SCHOOLS_RECRUITS_MIN_RANK;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_RECRUITS_ENABLED;
+    public static final ModConfigSpec.DoubleValue SCHOOLS_RECRUITS_CASTER_CHANCE;
+    public static final ModConfigSpec.ConfigValue<String> SCHOOLS_RECRUITS_MODE;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_RECRUITS_TYPE_SCHOOLS;
+    public static final ModConfigSpec.IntValue SCHOOLS_RECRUITS_MIN_RANK;
 
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_EASYNPC_ENABLED;
-    public static final ForgeConfigSpec.DoubleValue SCHOOLS_EASYNPC_CASTER_CHANCE;
-    public static final ForgeConfigSpec.ConfigValue<String> SCHOOLS_EASYNPC_MODE;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_EASYNPC_TYPE_SCHOOLS;
-    public static final ForgeConfigSpec.IntValue SCHOOLS_EASYNPC_MIN_LEVEL;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_EASYNPC_ENABLED;
+    public static final ModConfigSpec.DoubleValue SCHOOLS_EASYNPC_CASTER_CHANCE;
+    public static final ModConfigSpec.ConfigValue<String> SCHOOLS_EASYNPC_MODE;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_EASYNPC_TYPE_SCHOOLS;
+    public static final ModConfigSpec.IntValue SCHOOLS_EASYNPC_MIN_LEVEL;
 
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_CUSTOMNPCS_ENABLED;
-    public static final ForgeConfigSpec.DoubleValue SCHOOLS_CUSTOMNPCS_CASTER_CHANCE;
-    public static final ForgeConfigSpec.ConfigValue<String> SCHOOLS_CUSTOMNPCS_MODE;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_CUSTOMNPCS_TYPE_SCHOOLS;
-    public static final ForgeConfigSpec.IntValue SCHOOLS_CUSTOMNPCS_MIN_LEVEL;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_CUSTOMNPCS_ENABLED;
+    public static final ModConfigSpec.DoubleValue SCHOOLS_CUSTOMNPCS_CASTER_CHANCE;
+    public static final ModConfigSpec.ConfigValue<String> SCHOOLS_CUSTOMNPCS_MODE;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_CUSTOMNPCS_TYPE_SCHOOLS;
+    public static final ModConfigSpec.IntValue SCHOOLS_CUSTOMNPCS_MIN_LEVEL;
 
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_VILLAGERS_ENABLED;
-    public static final ForgeConfigSpec.DoubleValue SCHOOLS_VILLAGERS_CASTER_CHANCE;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_VILLAGERS_PROFESSION_SCHOOLS;
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_VILLAGERS_UNMAPPED_RANDOM;
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_VILLAGERS_SELF_DEFENSE;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_VILLAGERS_ENABLED;
+    public static final ModConfigSpec.DoubleValue SCHOOLS_VILLAGERS_CASTER_CHANCE;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> SCHOOLS_VILLAGERS_PROFESSION_SCHOOLS;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_VILLAGERS_UNMAPPED_RANDOM;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_VILLAGERS_SELF_DEFENSE;
 
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_COMMAND_ENABLED;
-    public static final ForgeConfigSpec.IntValue SCHOOLS_COMMAND_PERMISSION;
-    public static final ForgeConfigSpec.BooleanValue SCHOOLS_ITEM_ENABLED;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_COMMAND_ENABLED;
+    public static final ModConfigSpec.IntValue SCHOOLS_COMMAND_PERMISSION;
+    public static final ModConfigSpec.BooleanValue SCHOOLS_ITEM_ENABLED;
 
     // --- 0.9.2 Field lessons & practical care (server) ---
-    public static final ForgeConfigSpec.BooleanValue FIELD_ENABLED;
-    public static final ForgeConfigSpec.BooleanValue FIELD_PRACTICAL_CARE;
-    public static final ForgeConfigSpec.BooleanValue FIELD_MAGICAL_LESSONS;
-    public static final ForgeConfigSpec.BooleanValue FIELD_INDEPENDENT_STUDY;
-    public static final ForgeConfigSpec.IntValue FIELD_SUPPLY_LIMIT;
-    public static final ForgeConfigSpec.IntValue FIELD_CHANGE_LOCK_TICKS;
-    public static final ForgeConfigSpec.IntValue FIELD_OBSERVE_TICKS;
-    public static final ForgeConfigSpec.IntValue FIELD_INSTRUCT_TICKS;
-    public static final ForgeConfigSpec.IntValue FIELD_TEACH_TICKS;
-    public static final ForgeConfigSpec.IntValue FIELD_STUDY_TICKS;
+    public static final ModConfigSpec.BooleanValue FIELD_ENABLED;
+    public static final ModConfigSpec.BooleanValue FIELD_PRACTICAL_CARE;
+    public static final ModConfigSpec.BooleanValue FIELD_MAGICAL_LESSONS;
+    public static final ModConfigSpec.BooleanValue FIELD_INDEPENDENT_STUDY;
+    public static final ModConfigSpec.IntValue FIELD_SUPPLY_LIMIT;
+    public static final ModConfigSpec.IntValue FIELD_CHANGE_LOCK_TICKS;
+    public static final ModConfigSpec.IntValue FIELD_OBSERVE_TICKS;
+    public static final ModConfigSpec.IntValue FIELD_INSTRUCT_TICKS;
+    public static final ModConfigSpec.IntValue FIELD_TEACH_TICKS;
+    public static final ModConfigSpec.IntValue FIELD_STUDY_TICKS;
 
     // --- 0.9.2 MCA Reborn server behaviour & common scoping ---
-    public static final ForgeConfigSpec.BooleanValue MCA_AUTO_ROLES;
-    public static final ForgeConfigSpec.BooleanValue MCA_MENTORS;
-    public static final ForgeConfigSpec.BooleanValue MCA_NEIGHBOR_AID;
-    public static final ForgeConfigSpec.BooleanValue MCA_SOCIAL_FEEDBACK;
-    public static final ForgeConfigSpec.BooleanValue MCA_BUILDING_BENEFITS;
-    public static final ForgeConfigSpec.IntValue MCA_FRIEND_THRESHOLD;
-    public static final ForgeConfigSpec.IntValue MCA_MIN_TEACHING_MOOD;
-    public static final ForgeConfigSpec.IntValue MCA_LESSON_HEARTS;
-    public static final ForgeConfigSpec.IntValue MCA_RESCUE_MOOD;
+    public static final ModConfigSpec.BooleanValue MCA_AUTO_ROLES;
+    public static final ModConfigSpec.BooleanValue MCA_MENTORS;
+    public static final ModConfigSpec.BooleanValue MCA_NEIGHBOR_AID;
+    public static final ModConfigSpec.BooleanValue MCA_SOCIAL_FEEDBACK;
+    public static final ModConfigSpec.BooleanValue MCA_BUILDING_BENEFITS;
+    public static final ModConfigSpec.IntValue MCA_FRIEND_THRESHOLD;
+    public static final ModConfigSpec.IntValue MCA_MIN_TEACHING_MOOD;
+    public static final ModConfigSpec.IntValue MCA_LESSON_HEARTS;
+    public static final ModConfigSpec.IntValue MCA_RESCUE_MOOD;
 
     // --- 0.9.2 Performance budgets (server) ---
-    public static final ForgeConfigSpec.IntValue PERFORMANCE_DISCOVER_PER_TICK;
-    public static final ForgeConfigSpec.IntValue PERFORMANCE_AID_SCANS_PER_TICK;
+    public static final ModConfigSpec.IntValue PERFORMANCE_DISCOVER_PER_TICK;
+    public static final ModConfigSpec.IntValue PERFORMANCE_AID_SCANS_PER_TICK;
+
+    // --- 1.0.0 MCA: Kingdoms settlement mage commissioning (server) ---
+    public static final ModConfigSpec.BooleanValue KINGDOMS_MAGE_COMMISSIONING_ENABLED;
+    public static final ModConfigSpec.ConfigValue<String> KINGDOMS_REQUIRED_AUTHORITY;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> KINGDOMS_ALLOWED_ROLES;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> KINGDOMS_ALLOWED_MAGE_SCHOOLS;
+    public static final ModConfigSpec.ConfigValue<String> KINGDOMS_COST_ITEM;
+    public static final ModConfigSpec.IntValue KINGDOMS_COST_COUNT;
+    public static final ModConfigSpec.IntValue KINGDOMS_MIN_RECRUIT_RANK;
 
     // --- 0.9.2 Common MCA scoping & companion integration toggles ---
-    public static final ForgeConfigSpec.BooleanValue MCA_ALLOW_UNSCOPED_LOADOUTS;
-    public static final ForgeConfigSpec.BooleanValue INTEGRATION_CONVERSATIONS;
-    public static final ForgeConfigSpec.BooleanValue INTEGRATION_MOB_COMPATIBILITY;
-    public static final ForgeConfigSpec.BooleanValue INTEGRATION_CRIME;
-    public static final ForgeConfigSpec.BooleanValue INTEGRATION_KINGDOMS;
-    public static final ForgeConfigSpec.BooleanValue INTEGRATION_ACTIVITIES;
+    public static final ModConfigSpec.BooleanValue MCA_ALLOW_UNSCOPED_LOADOUTS;
+    public static final ModConfigSpec.BooleanValue INTEGRATION_CONVERSATIONS;
+    public static final ModConfigSpec.BooleanValue INTEGRATION_MOB_COMPATIBILITY;
+    public static final ModConfigSpec.BooleanValue INTEGRATION_CRIME;
+    public static final ModConfigSpec.BooleanValue INTEGRATION_KINGDOMS;
+    public static final ModConfigSpec.BooleanValue INTEGRATION_ACTIVITIES;
 
     // --- 0.9.2 Client presentation preferences ---
-    public static final ForgeConfigSpec.BooleanValue CLIENT_COMPACT;
-    public static final ForgeConfigSpec.BooleanValue CLIENT_HIGH_CONTRAST;
-    public static final ForgeConfigSpec.BooleanValue CLIENT_REDUCED_MOTION;
-    public static final ForgeConfigSpec.BooleanValue CLIENT_SHOW_HINTS;
-    public static final ForgeConfigSpec.DoubleValue CLIENT_VOLUME;
+    public static final ModConfigSpec.BooleanValue CLIENT_COMPACT;
+    public static final ModConfigSpec.BooleanValue CLIENT_HIGH_CONTRAST;
+    public static final ModConfigSpec.BooleanValue CLIENT_REDUCED_MOTION;
+    public static final ModConfigSpec.BooleanValue CLIENT_SHOW_HINTS;
+    public static final ModConfigSpec.DoubleValue CLIENT_VOLUME;
 
     /** Valid Iron's school ids (namespace confirmed from the dep jar: irons_spellbooks). */
     private static final List<String> DEFAULT_SCHOOLS = List.of(
@@ -285,7 +295,7 @@ public final class MagicNpcsConfig {
     private static final String TKEY = "magicnpcs.configuration.";
 
     static {
-        ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder b = new ModConfigSpec.Builder();
 
         b.push("general");
         ENABLE_SPELLCASTING = b
@@ -381,6 +391,13 @@ public final class MagicNpcsConfig {
                 .comment("Hard floor (ticks) applied to every spell cooldown, including explicit per-spell overrides.")
                 .translation(TKEY + "minCooldownTicks")
                 .defineInRange("minCooldownTicks", 20, 0, 1200);
+        GLOBAL_CAST_COOLDOWN_TICKS = b
+                .comment("Optional shared per-caster recovery floor (ticks) applied after ANY accepted cast before the",
+                        "same NPC may cast a different spell (20 ticks = 1s). 0 = disabled (default, preserves normal",
+                        "multi-spell rotation). Raise this (or set per-loadout \"global_cast_cooldown\") when large",
+                        "high-mana spell pools cycle through many distinct spells faster than desired.")
+                .translation(TKEY + "globalCastCooldownTicks")
+                .defineInRange("globalCastCooldownTicks", 0, 0, 1200);
         SUPPORT_HEALTH_THRESHOLD = b
                 .comment("An NPC self-casts SUPPORT spells when its health fraction drops below this (0..1).")
                 .translation(TKEY + "supportHealthThreshold")
@@ -726,25 +743,20 @@ public final class MagicNpcsConfig {
                 .translation(TKEY + "schools.includeSupportSpells")
                 .define("includeSupportSpells", true);
         SCHOOLS_SUPPORT_IDS = b
-                .comment("Spell ids classified as SUPPORT (self-cast when hurt). Others in a school are ATTACK.",
-                        "Anything matching heal/cure/blessing/regen/haste/shield/ward/fortify is also support.",
-                        "The defensive self-buffs below matter most for schools with no healing spell at all:",
-                        "fire, ice, lightning, ender and nature match none of those keywords, so a caster that can",
-                        "only self-cast (a villager without selfDefense) would otherwise have nothing to use.")
+                .comment("Spell ids classified as SUPPORT (self/ally cast when hurt). Others in a school are ATTACK.",
+                        "Reviewed support recipient rules in RecipientPolicy take precedence; placement/movement",
+                        "hazards (shield, fang_ward, ice_block, frost_step) are excluded from passive support.")
                 .translation(TKEY + "schools.supportSpellIds")
                 .defineListAllowEmpty("supportSpellIds", () -> List.of(
                         // Healing / restorative
                         "irons_spellbooks:heal", "irons_spellbooks:greater_heal",
                         "irons_spellbooks:blessing_of_life", "irons_spellbooks:healing_circle",
                         "irons_spellbooks:cloud_of_regeneration", "irons_spellbooks:cleanse",
-                        // Buffs
+                        // Buffs & defensive self-support
                         "irons_spellbooks:haste", "irons_spellbooks:angel_wing",
                         "irons_spellbooks:fortify", "irons_spellbooks:heartstop",
-                        // Defensive self-buffs, one per otherwise support-less school
                         "irons_spellbooks:oakskin", "irons_spellbooks:spider_aspect",
-                        "irons_spellbooks:evasion", "irons_spellbooks:invisibility",
-                        "irons_spellbooks:ice_block", "irons_spellbooks:frost_step",
-                        "irons_spellbooks:shield", "irons_spellbooks:fang_ward"),
+                        "irons_spellbooks:evasion", "irons_spellbooks:invisibility"),
                         MagicNpcsConfig::isResourceId);
         SCHOOLS_ALLOWED_CAST_TYPES = b
                 .comment("Iron's cast types a generated school pool may include: INSTANT, LONG, CONTINUOUS.",
@@ -999,10 +1011,45 @@ public final class MagicNpcsConfig {
                 .defineInRange("aidScansPerTick", 16, 1, 128);
         b.pop();
 
+        b.push("kingdoms");
+        b.comment("Optional MCA: Kingdoms settlement mage commissioning for guards and owned recruits (1.0.0).",
+                "Active only when MCA: Kingdoms is installed and integration.kingdoms = true in magicnpcs-common.toml.");
+        KINGDOMS_MAGE_COMMISSIONING_ENABLED = b
+                .comment("Allow settlement authorities to commission eligible guards and owned recruits into a magic school via /magicnpcs commission.")
+                .translation(TKEY + "kingdoms.mageCommissioningEnabled")
+                .define("mageCommissioningEnabled", true);
+        KINGDOMS_REQUIRED_AUTHORITY = b
+                .comment("Minimum MCA: Kingdoms settlement authority required: MILITARY_SITES, LOCAL, or REALM.")
+                .translation(TKEY + "kingdoms.requiredAuthority")
+                .define("requiredAuthority", "MILITARY_SITES", MagicNpcsConfig::isKingdomsAuthorityMode);
+        KINGDOMS_ALLOWED_ROLES = b
+                .comment("Optional list of MCA: Kingdoms actingRole names (e.g. 'MONARCH', 'LORD', 'MARSHAL', 'MAYOR').",
+                        "Empty allows any role that satisfies requiredAuthority.")
+                .translation(TKEY + "kingdoms.allowedRoles")
+                .defineListAllowEmpty("allowedRoles", () -> List.<String>of(), o -> o instanceof String s && !s.isBlank());
+        KINGDOMS_ALLOWED_MAGE_SCHOOLS = b
+                .comment("Optional list of school resource ids available for settlement mage commissioning.",
+                        "Empty inherits schools.allowedSchools.")
+                .translation(TKEY + "kingdoms.allowedMageSchools")
+                .defineListAllowEmpty("allowedMageSchools", () -> List.<String>of(), MagicNpcsConfig::isResourceId);
+        KINGDOMS_COST_ITEM = b
+                .comment("Item id consumed from the commissioning player's inventory (waived in Creative or when costCount = 0).")
+                .translation(TKEY + "kingdoms.costItem")
+                .define("costItem", "minecraft:emerald", MagicNpcsConfig::isResourceId);
+        KINGDOMS_COST_COUNT = b
+                .comment("Number of costItem units required per guard/recruit commissioned (0 = free).")
+                .translation(TKEY + "kingdoms.costCount")
+                .defineInRange("costCount", 8, 0, 64);
+        KINGDOMS_MIN_RECRUIT_RANK = b
+                .comment("Minimum Villager Recruit XP level required for settlement mage commissioning (0 = any rank).")
+                .translation(TKEY + "kingdoms.minRecruitRank")
+                .defineInRange("minRecruitRank", 0, 0, 100);
+        b.pop();
+
         SPEC = b.build();
 
         // --- COMMON spec: installation-level facts, one file for every world ---
-        ForgeConfigSpec.Builder c = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder c = new ModConfigSpec.Builder();
         c.comment("Magic NPCs — installation-level settings. Unlike magicnpcs-server.toml (which is per-world,",
                 "under saves/<world>/serverconfig/), this file lives in config/ and applies to every world.",
                 "Modpack authors: ship this file directly; no defaultconfigs/ copy is needed.");
@@ -1066,7 +1113,7 @@ public final class MagicNpcsConfig {
         COMMON_SPEC = c.build();
 
         // --- CLIENT spec: local presentation & accessibility preferences (never decide gameplay) ---
-        ForgeConfigSpec.Builder cl = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder cl = new ModConfigSpec.Builder();
         cl.comment("Magic NPCs — client-only presentation and accessibility preferences.");
         cl.push("presentation");
         CLIENT_COMPACT = cl
@@ -1099,9 +1146,9 @@ public final class MagicNpcsConfig {
      * the two can never drift apart. Since 0.9.2, {@code compat.mca} defaults to {@code true} on fresh
      * common configs while its deprecated server copy stays {@code false}.
      */
-    private static Map<String, ForgeConfigSpec.BooleanValue> defineCompatToggles(
-            ForgeConfigSpec.Builder b, boolean legacy) {
-        Map<String, ForgeConfigSpec.BooleanValue> map = new java.util.LinkedHashMap<>();
+    private static Map<String, ModConfigSpec.BooleanValue> defineCompatToggles(
+            ModConfigSpec.Builder b, boolean legacy) {
+        Map<String, ModConfigSpec.BooleanValue> map = new java.util.LinkedHashMap<>();
         for (String[] entry : COMPAT_NAMESPACES) {
             String namespace = entry[0];
             String key = entry[1];
@@ -1116,7 +1163,7 @@ public final class MagicNpcsConfig {
                 comment.add(caution);
             }
             boolean defaultVal = !legacy && "mca".equals(namespace);
-            ForgeConfigSpec.BooleanValue value = b
+            ModConfigSpec.BooleanValue value = b
                     .comment(comment.toArray(String[]::new))
                     .translation(TKEY + "compat." + key)
                     .define(key, defaultVal);
@@ -1126,8 +1173,8 @@ public final class MagicNpcsConfig {
     }
 
     /** Define one boolean per shipped loadout, so the set can never drift from the data generator. */
-    private static Map<String, ForgeConfigSpec.BooleanValue> defineBuiltinLoadouts(ForgeConfigSpec.Builder b) {
-        Map<String, ForgeConfigSpec.BooleanValue> map = new java.util.LinkedHashMap<>();
+    private static Map<String, ModConfigSpec.BooleanValue> defineBuiltinLoadouts(ModConfigSpec.Builder b) {
+        Map<String, ModConfigSpec.BooleanValue> map = new java.util.LinkedHashMap<>();
         for (String[] entry : BUILTIN_LOADOUT_FILES) {
             String file = entry[0];
             map.put(file, b
@@ -1272,7 +1319,7 @@ public final class MagicNpcsConfig {
         if (source == null || !"magicnpcs".equals(source.getNamespace())) {
             return true;
         }
-        ForgeConfigSpec.BooleanValue toggle = BUILTIN_LOADOUTS.get(source.getPath());
+        ModConfigSpec.BooleanValue toggle = BUILTIN_LOADOUTS.get(source.getPath());
         return toggle == null || !SPEC.isLoaded() || toggle.get();
     }
 
@@ -1382,7 +1429,7 @@ public final class MagicNpcsConfig {
 
     /**
      * Drop the parsed views of the list-valued spell settings, so the next read reflects the file.
-     * Called from the config load/reload handlers: re-reading a {@code ForgeConfigSpec} list is cheap,
+     * Called from the config load/reload handlers: re-reading a {@code ModConfigSpec} list is cheap,
      * but re-parsing it on every spell lookup is not, and a stale cache would keep a corrected
      * override out of the runtime until restart.
      */
@@ -1402,7 +1449,7 @@ public final class MagicNpcsConfig {
      */
     public static boolean isLoadoutEnabledFor(ResourceLocation entityType) {
         String ns = entityType.getNamespace();
-        ForgeConfigSpec.BooleanValue toggle = NAMESPACE_TOGGLES.get(ns);
+        ModConfigSpec.BooleanValue toggle = NAMESPACE_TOGGLES.get(ns);
         if (toggle == null) {
             return true; // magicnpcs / minecraft / recruits / any namespace without a managed toggle
         }
@@ -1415,13 +1462,13 @@ public final class MagicNpcsConfig {
         if (COMMON_SPEC.isLoaded() && toggle.get()) {
             return true;
         }
-        ForgeConfigSpec.BooleanValue legacy = LEGACY_NAMESPACE_TOGGLES.get(ns);
+        ModConfigSpec.BooleanValue legacy = LEGACY_NAMESPACE_TOGGLES.get(ns);
         return SPEC.isLoaded() && legacy != null && legacy.get();
     }
 
     /** @return whether MCA Reborn actor integration is enabled (hard opt-out when false in common config). */
     public static boolean isMcaCompatEnabled() {
-        ForgeConfigSpec.BooleanValue toggle = NAMESPACE_TOGGLES.get("mca");
+        ModConfigSpec.BooleanValue toggle = NAMESPACE_TOGGLES.get("mca");
         return !COMMON_SPEC.isLoaded() || (toggle != null && toggle.get());
     }
 
@@ -1631,6 +1678,14 @@ public final class MagicNpcsConfig {
         };
     }
 
+    private static boolean isKingdomsAuthorityMode(Object o) {
+        if (!(o instanceof String s)) return false;
+        return switch (s.toUpperCase(Locale.ROOT)) {
+            case "MILITARY_SITES", "LOCAL", "REALM" -> true;
+            default -> false;
+        };
+    }
+
     /** Validates a "key=value[,value]" mapping where key and each value are resource ids. */
     private static boolean isPairMapping(Object o) {
         if (!(o instanceof String s)) return false;
@@ -1644,6 +1699,46 @@ public final class MagicNpcsConfig {
     }
 
     // --- Parsed accessors (called from the Iron's-side school code) ---
+
+    public static int globalCastCooldownTicks() {
+        return SPEC.isLoaded() ? Math.max(0, GLOBAL_CAST_COOLDOWN_TICKS.get()) : 0;
+    }
+
+    public static boolean kingdomsMageCommissioningEnabled() {
+        return !SPEC.isLoaded() || KINGDOMS_MAGE_COMMISSIONING_ENABLED.get();
+    }
+
+    public static String kingdomsRequiredAuthority() {
+        return SPEC.isLoaded() ? KINGDOMS_REQUIRED_AUTHORITY.get() : "MILITARY_SITES";
+    }
+
+    public static List<String> kingdomsAllowedRoles() {
+        if (!SPEC.isLoaded()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String r : KINGDOMS_ALLOWED_ROLES.get()) {
+            if (r != null && !r.isBlank()) out.add(r.trim().toUpperCase(Locale.ROOT));
+        }
+        return out;
+    }
+
+    public static List<ResourceLocation> kingdomsAllowedMageSchools() {
+        if (!SPEC.isLoaded()) return allowedSchoolIds();
+        List<ResourceLocation> configured = toIds(KINGDOMS_ALLOWED_MAGE_SCHOOLS.get());
+        return configured.isEmpty() ? allowedSchoolIds() : configured;
+    }
+
+    public static ResourceLocation kingdomsCostItem() {
+        ResourceLocation parsed = SPEC.isLoaded() ? ResourceLocation.tryParse(KINGDOMS_COST_ITEM.get()) : null;
+        return parsed != null ? parsed : ResourceLocation.fromNamespaceAndPath("minecraft", "emerald");
+    }
+
+    public static int kingdomsCostCount() {
+        return SPEC.isLoaded() ? Math.max(0, KINGDOMS_COST_COUNT.get()) : 8;
+    }
+
+    public static int kingdomsMinRecruitRank() {
+        return SPEC.isLoaded() ? Math.max(0, KINGDOMS_MIN_RECRUIT_RANK.get()) : 0;
+    }
 
     public static List<ResourceLocation> allowedSchoolIds() {
         return toIds(SCHOOLS_ALLOWED.get());

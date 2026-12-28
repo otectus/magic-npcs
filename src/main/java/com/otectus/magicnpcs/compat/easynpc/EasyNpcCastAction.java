@@ -32,7 +32,7 @@ import java.util.Locale;
 public final class EasyNpcCastAction implements CustomActionExecutor {
 
     /** The action id pack authors write. */
-    public static final ResourceLocation ID = new ResourceLocation(MagicNpcs.MODID, "cast");
+    public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "cast");
 
     /** Iron's owns almost every spell anyone will name here; spelling it out each time is noise. */
     private static final String DEFAULT_SPELL_NAMESPACE = "irons_spellbooks";

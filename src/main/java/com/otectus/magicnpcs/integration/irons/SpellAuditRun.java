@@ -26,8 +26,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.phys.AABB;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -110,6 +110,8 @@ public final class SpellAuditRun {
     private final List<Row> rows = new ArrayList<>();
     private final Mob caster;
     private final Mob target;
+    private final BlockPos casterOrigin;
+    private final BlockPos targetOrigin;
     private final String startedAt;
 
     /**
@@ -128,13 +130,15 @@ public final class SpellAuditRun {
     private long castingStartedMillis;
 
     private SpellAuditRun(ServerLevel level, Mode mode, String namespace, CommandSourceStack source,
-                          List<String> ids, Mob caster, Mob target) {
+                          List<String> ids, Mob caster, Mob target, BlockPos casterOrigin, BlockPos targetOrigin) {
         this.level = level;
         this.mode = mode;
         this.namespace = namespace;
         this.source = source;
         this.caster = caster;
         this.target = target;
+        this.casterOrigin = casterOrigin.immutable();
+        this.targetOrigin = targetOrigin.immutable();
         this.startedAt = LocalDateTime.now().format(STAMP);
         // The budget is measured from the end of the previous spell, so it carries the spacing gap
         // with it: a spell still channelling SPACING+CAST_BUDGET ticks after the last one finished has
@@ -164,8 +168,11 @@ public final class SpellAuditRun {
         if (ids.isEmpty()) {
             return Optional.empty();
         }
-        Mob caster = spawnDummy(level, origin, "magicnpcs audit caster");
-        Mob target = spawnDummy(level, origin.offset(4, 0, 0), "magicnpcs audit target");
+        BlockPos targetPos = origin.offset(4, 0, 0);
+        // The caster must NOT have NoAI set, because MobCastSession's live safety continuation check
+        // cancels casts from NoAI casters (CASTER_UNAVAILABLE). Clear its AI goals and pin its pose instead.
+        Mob caster = spawnDummy(level, origin, "magicnpcs audit caster", false);
+        Mob target = spawnDummy(level, targetPos, "magicnpcs audit target", true);
         if (caster == null || target == null) {
             if (caster != null) {
                 caster.discard();
@@ -177,7 +184,7 @@ public final class SpellAuditRun {
         }
         primeMana(caster);
         SpellAuditRun run = new SpellAuditRun(level, castMode ? Mode.CAST : Mode.RESOLVE, namespace,
-                source, ids, caster, target);
+                source, ids, caster, target, origin, targetPos);
         active = run;
         if (!caster.hasLineOfSight(target)) {
             // Every target spell raycasts from the caster to whatever it can see first; with the view
@@ -193,7 +200,7 @@ public final class SpellAuditRun {
     /** Every registered spell id except Iron's {@code none} placeholder, sorted, optionally filtered. */
     private static List<String> collectSpellIds(String namespace) {
         List<String> ids = new ArrayList<>();
-        for (AbstractSpell spell : SpellRegistry.REGISTRY.get()) {
+        for (AbstractSpell spell : SpellRegistry.REGISTRY) {
             if (spell == null || spell == SpellRegistry.none()) {
                 continue;
             }
@@ -207,13 +214,19 @@ public final class SpellAuditRun {
         return ids;
     }
 
-    private static Mob spawnDummy(ServerLevel level, BlockPos pos, String name) {
+    private static Mob spawnDummy(ServerLevel level, BlockPos pos, String name, boolean noAi) {
         Mob dummy = EntityType.ZOMBIE.create(level);
         if (dummy == null) {
             return null;
         }
         dummy.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0.0F, 0.0F);
-        dummy.setNoAi(true);
+        if (noAi) {
+            dummy.setNoAi(true);
+        } else {
+            dummy.goalSelector.removeAllGoals(g -> true);
+            dummy.targetSelector.removeAllGoals(g -> true);
+        }
+        dummy.setNoGravity(true);
         dummy.setInvulnerable(true);
         dummy.setSilent(true);
         dummy.setPersistenceRequired();
@@ -229,8 +242,8 @@ public final class SpellAuditRun {
      * base values are set here directly: this mob is scenery for the audit, not a managed caster.
      */
     private static void primeMana(Mob caster) {
-        AttributeInstance maxMana = caster.getAttribute(AttributeRegistry.MAX_MANA.get());
-        AttributeInstance manaRegen = caster.getAttribute(AttributeRegistry.MANA_REGEN.get());
+        AttributeInstance maxMana = caster.getAttribute(AttributeRegistry.MAX_MANA);
+        AttributeInstance manaRegen = caster.getAttribute(AttributeRegistry.MANA_REGEN);
         if (maxMana != null) {
             maxMana.setBaseValue(DUMMY_MAX_MANA);
         }
@@ -251,6 +264,11 @@ public final class SpellAuditRun {
             abort("the audit dummies are gone");
             return;
         }
+        // Keep dummies pinned in place so knockback/teleport/movement spells cannot drift out of LOS.
+        caster.setPos(casterOrigin.getX() + 0.5, casterOrigin.getY(), casterOrigin.getZ() + 0.5);
+        caster.setDeltaMovement(0.0, 0.0, 0.0);
+        target.setPos(targetOrigin.getX() + 0.5, targetOrigin.getY(), targetOrigin.getZ() + 0.5);
+        target.setDeltaMovement(0.0, 0.0, 0.0);
         if (session != null) {
             tickCast(now);
             return;
@@ -556,10 +574,11 @@ public final class SpellAuditRun {
     private Path writeReport() throws IOException {
         Path dir = FMLPaths.GAMEDIR.get().resolve("magicnpcs");
         Files.createDirectories(dir);
-        Path text = dir.resolve("audit-spells-" + startedAt + ".txt");
+        String nsSlug = namespace == null ? "all" : namespace.replaceAll("[^a-zA-Z0-9_.-]", "_");
+        String stem = "audit-spells-" + nsSlug + "-" + mode.name().toLowerCase(Locale.ROOT) + "-" + startedAt;
+        Path text = dir.resolve(stem + ".txt");
         Files.writeString(text, renderText(), StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("audit-spells-" + startedAt + ".json"), renderJson(),
-                StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve(stem + ".json"), renderJson(), StandardCharsets.UTF_8);
         return text;
     }
 

@@ -21,7 +21,7 @@ import java.util.Set;
  */
 public final class McaAdapter implements NpcAdapter {
 
-    private static final ResourceLocation FRAMEWORK_ID = new ResourceLocation("mca", "resident");
+    private static final ResourceLocation FRAMEWORK_ID = ResourceLocation.fromNamespaceAndPath("mca", "resident");
 
     private final McaResidentView view;
 

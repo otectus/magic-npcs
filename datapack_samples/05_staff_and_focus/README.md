@@ -8,7 +8,7 @@ covers the `equipment` block, the per-spell held-item gate, and extending the mo
 
 | File | `entity_type` | Notes |
 |---|---|---|
-| `data/magicnpcs/tags/items/spell_focuses.json` | — | Extends the `magicnpcs:spell_focuses` tag with `minecraft:blaze_rod`, `minecraft:end_rod`, and `irons_spellbooks:blank_rune` |
+| `data/magicnpcs/tags/item/spell_focuses.json` | — | Extends the `magicnpcs:spell_focuses` tag with `minecraft:blaze_rod`, `minecraft:end_rod`, and `irons_spellbooks:blank_rune` |
 | `skeleton_staffbearer.json` | `minecraft:skeleton` | Weighted spawn gear on `mainhand`/`offhand`; one spell requires `#magicnpcs:spell_focuses` in the main hand, one has no item gate at all |
 | `pillager_warlock.json` | `minecraft:pillager` | Explicit item list (not a tag) for spawn gear; `required_hand: "either"` |
 | `witch_offhand_talisman.json` | `minecraft:witch` | Offhand-only spawn gear; `required_hand: "off"` |

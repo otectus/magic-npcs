@@ -1,13 +1,23 @@
 # Magic NPCs
 
-**Field lessons, village magic, and real spells for your NPCs.** Magic NPCs 0.9.2 introduces a
-complete survival training loop with the overhauled **School Tome**, craftable **Field Wraps**,
-eight tactical **field lessons**, dedicated **MCA Reborn 7.7.5+1.20.1** village magic and
-mentorship, and first-class support for **Villager Recruits**, **Easy NPC**, and **CustomNPCs**.
-Every dependency is optional — practical first-aid and fire-extinguishing helpers work even without
-*Iron's Spells 'n Spellbooks* installed.
+**Field lessons, village magic, phased boss casting, and real spells for your NPCs — on NeoForge 1.21.1 and Forge 1.20.1.**
+Magic NPCs 1.0.0 brings full dual-loader parity (native **NeoForge 1.21.1 / Java 21** and **Forge 1.20.1 / Java 17**),
+401 empirically verified spells across 12 popular Iron's add-ons, first-class phased offensive encounters,
+bounded server performance & telemetry, optional **MCA: Kingdoms** settlement mage commissioning,
+the **School Tome**, craftable **Field Wraps**, eight tactical **field lessons**, dedicated **MCA Reborn**
+village magic and mentorship, and first-class support for **Villager Recruits**, **Easy NPC**, **CustomNPCs**,
+and the **Runecraft** companion suite. Every dependency is optional — practical first-aid and fire-extinguishing
+helpers work even without *Iron's Spells 'n Spellbooks* installed.
 
-### New in 0.9.2 — Field lessons and village magic
+### New in 1.0.0 — NeoForge 1.21.1 parity, phased encounters, verified add-ons & performance
+
+- **Native NeoForge 1.21.1 Parity:** Full feature, config, schema, localization, and integration parity alongside Forge 1.20.1 (Iron's `3.15.0–3.16.5`, MCA Reborn, Villager Recruits, Easy NPC, CustomNPCs-Unofficial, and MCA companion bridges).
+- **401 Verified Add-on Spells Out of the Box:** Shipped empirically audited built-in manifests for 12 Iron's add-ons (`iss_elden_ring`, `aether_spellbooks`, `dnmmod`, `eclipse_arcana`, `gtbcs_geomancy_plus`, `somakespells`, `iss_magicfromtheeast`, `xzcnox_spell_extension`, `traveloptics`, `darkdoppelganger`, `wizardshelp`, `dacxirons` — 383 supported + 18 explicit refusals) while keeping unproven/player-only spells safely refused and honoring datapack overrides & filters.
+- **Phased Boss Encounters:** Add `self_hp_at_or_above`, `target_hp_at_or_above`, and optional declarative `"phases"` (`priority`, `once`, `hysteresis`, per-phase cooldown multipliers and shared recovery floors) without resetting mana or cooldowns, plus a ready-to-drop `11_phased_boss` sample.
+- **Casting Performance, Shared Recovery & Telemetry:** Hot-path `LineOfFire` caching, O(1) non-managed tick fast path, dirty-write elimination, per-spell runtime exception backoff, optional shared per-caster recovery floor (`balance.globalCastCooldownTicks` / `global_cast_cooldown`), and opt-in `/magicnpcs trace` diagnostics.
+- **MCA: Kingdoms Settlement Mage Commissioning & Role Samples:** Optional `/magicnpcs commission <school>` (look-target within 5 blocks) and `/magicnpcs commission <targets> <school>` gated by live `SettlementAuthorityView` authority, plus the balanced `12_runecraft_roles` datapack sample.
+
+### Core Systems — Field lessons and village magic
 
 - **Overhauled School Tome UI:** Right-click an NPC to **Inspect**, sneak-right-click to jump to
   **Teach** with a safe before/after confirmation preview, or use in the air for **Field notes**
@@ -17,11 +27,11 @@ Every dependency is optional — practical first-aid and fire-extinguishing help
   and roll**) supplied with wool-and-string **Field Wraps**, or learn and pass on six Iron's
   tactical lessons (**Save a little mana**, **Brace for a blow**, **Lend a hand**, **Wait for an
   opening**, **Light the way**, **Cover the retreat**) via mentorship, watching casts, or study.
-- **Dedicated MCA Reborn 7.7.5+1.20.1 Support:** Six curated village profiles (Healer, Herbalist,
+- **Dedicated MCA Reborn Support (`7.7.33+` / `7.8.5+1.21.1` on NeoForge · `7.7.1+` / `7.7.6+1.20.1` on Forge):** Six curated village profiles (Healer, Herbalist,
   Scholar, Smith, Warden, Sentry), adult/profession/chore/dialogue/peaceful awareness, trust &
   live family checks, Library/Armory/Infirmary village building bonuses, and optional safety &
-  UX bridges for **MCA: Mob Compatibility**, **Crime**, **Kingdoms**, **Activities**, and
-  **Conversations**.
+  UX bridges for **MCA: Mob Compatibility**, **MCA: Crime**, **MCA: Kingdoms**, and
+  **MCA: Conversations**.
 - **Hardened Casting & Persistence:** Unified casting coordinator with verified ally/self recipient
   binding across all 18 Iron's support spells, stable per-actor spell sampling, durable Overworld
   mana/cooldown/knowledge storage (`magicnpcs_field`), and `/magicnpcs training` diagnostics.
@@ -54,13 +64,14 @@ No add-on mods, no tags, no code. One small JSON file is the entire opt-in.
   cleanly rather than leaking. You get the genuine projectiles, particles and sounds. Mobs have a real
   mana pool that regenerates and gates how often they cast.
 
-- **It refuses spells it hasn't verified.** Magic NPCs ships a reviewed, per-spell manifest of what a
-  non-player caster can actually do with each Iron's spell, derived from the Iron's jar rather than
-  guessed. Anything outside it — an add-on spell, or a newer Iron's than this build was checked
-  against — is **skipped and reported**, not mis-fired, so a spell never silently spends mana and does
-  nothing. A handful (`teleport`, `frost_step`, `blood_step`, `burning_dash`, `ray_of_siphoning`) are
-  marked unsupported because Iron's prepares them through hooks a foreign mob cannot provide. Opt in to
-  the unknowns with `spells.allowUnverifiedSpells`.
+- **It refuses spells it hasn't verified.** Magic NPCs ships a reviewed, per-spell manifest of all 111
+  core Iron's spells (checked against `3.16.4`) **plus** empirically audited built-in tables for 401 spells
+  across 12 Iron's add-ons (383 supported + 18 explicit refusals). Anything unlisted — a spell from another
+  add-on, or a newer Iron's than this build was checked against — is **skipped and reported**, not mis-fired,
+  so a spell never silently spends mana and does nothing. A handful (`teleport`, `frost_step`, `blood_step`,
+  `burning_dash`, `ray_of_siphoning`) are marked unsupported because Iron's prepares them through hooks a
+  foreign mob cannot provide. Opt in to unlisted spells via a datapack manifest, `spells.trustedNamespaces`,
+  `spells.capabilityOverrides`, or `spells.allowUnverifiedSpells`.
 
 - **Coexists with a mob's own AI.** Mobs with built-in ranged attacks — the vanilla witch, modded
   casters — cast *alongside* that AI; a bow skeleton shoots **and** casts. Per-loadout
@@ -96,8 +107,9 @@ No add-on mods, no tags, no code. One small JSON file is the entire opt-in.
   **dynamically** from that school, so it even picks up spells added by Iron's add-ons. Schools are
   assigned automatically on spawn (Recruits by chance and rank, villagers by profession, Easy NPCs by
   their own opt-in settings), and you can override any individual with the **`/magicnpcs school`**
-  command or the craftable **School Tome**: right-click an NPC to inspect what it's set to,
-  sneak-right-click to cycle it — past the last usable school stops it casting. A manual choice
+  command or the craftable **School Tome**: right-click an NPC to open **Inspect**,
+  sneak-right-click to open **Teach** with preview and confirmation (including **Stop casting** and
+  **Use default**), or use in the air for **Field notes**. A manual choice
   outranks everything, and `/magicnpcs school auto` hands it back.
 
 - **Smart and safe.** Casters check line of sight, range, mana and cooldowns; they won't cast while
@@ -113,16 +125,16 @@ No add-on mods, no tags, no code. One small JSON file is the entire opt-in.
 
 ## Add-on spell support (spell manifests)
 
-When you install a modpack with Iron's add-ons, Magic NPCs plays it safe: an unknown spell is marked
-UNVERIFIED until you allow it. A datapack can now declare what a spell does without editing the config
-file:
+Magic NPCs 1.0.0 ships built-in audited compatibility for **401 spells across 12 popular Iron's add-ons**
+out of the box. For any other add-on, Magic NPCs plays it safe: unlisted spells start `UNVERIFIED` until
+declared. A datapack can declare what a spell does without editing the config file:
 
 **Drop a spell manifest in `data/my_pack/spell_manifests/my_spells.json`:**
 
 ```json
 {
   "format": 1,
-  "verified_against": "Irons Spellbooks 1.20.1-3.16.3",
+  "verified_against": "Irons Spellbooks 1.21.1-3.16.4",
   "spells": {
     "mymod:fireball": "DIRECT",
     "mymod:heal_ally": "TARGET_ENTITY",
@@ -147,20 +159,25 @@ spells that follow the pattern.
 
 ## Purpose-built NPC mod support
 
-Two mods get a real compiled integration rather than a generic loadout. Both are **progression-aware**:
-an NPC that ranks up grows its mana pool and, up to a capped bonus, the level it casts its spells at
-(`balance.rankLevelPerRank`, `balance.rankLevelMaxBonus` — a loadout's own `level` is a floor this
-raises, never lowers).
+Four NPC ecosystems get dedicated first-class integrations rather than generic loadouts:
 
-**Villager Recruits** — recruits cast **only at enemies**, using Recruits' own diplomacy rather than a
-reimplementation of it; they respect their command state (a recruit ordered passive won't spell-spam,
-but may still heal itself); and a casting recruit that repositions still honours a hold, follow or
-formation order rather than walking out of the line you put it in.
+**MCA Reborn** *(enabled by default on fresh installs via `compat.mca = true`)* — six curated village
+profiles (Healer, Herbalist, Scholar, Smith, Warden, Sentry), adult/profession/chore/dialogue/peaceful
+awareness, guard brain targeting (recognizing vanilla and MCA zombie villagers as enemies), trust and
+family checks, Library/Armory/Infirmary building bonuses, and optional safety/authority/dialogue bridges
+for **MCA: Mob Compatibility**, **MCA: Crime**, **MCA: Kingdoms** (including `/magicnpcs commission`),
+and **MCA: Conversations**.
 
-**Easy NPC** *(new in 0.7.0)* — an Easy NPC caster never casts an attack spell at its **owner**, at a
-sibling NPC with the same owner, or at anything sharing its **faction**. It scales with its Easy NPC
-**experience level**, won't cast while paused, and stays put when marked immovable or given a home
-position. It also plugs into Easy NPC's own systems:
+**Villager Recruits** *(progression-aware)* — recruits cast **only at enemies**, using Recruits' own
+diplomacy rather than a reimplementation of it; they respect their command state (a recruit ordered
+passive won't spell-spam, but may still heal itself); they scale mana and spell level with rank
+(`balance.rankLevelPerRank`, `balance.rankLevelMaxBonus`); and a casting recruit that repositions still
+honours a hold, follow or formation order rather than walking out of the line you put it in.
+
+**Easy NPC** *(progression-aware, opt-in)* — an Easy NPC caster never casts an attack spell at its
+**owner**, at a sibling NPC with the same owner, or at anything sharing its **faction**. It scales with
+its Easy NPC **experience level**, won't cast while paused, and stays put when marked immovable or given
+a home position. It also plugs into Easy NPC's own systems:
 
 - **Cast from a dialog or trigger** — add an Easy NPC action of type `CUSTOM` reading
   `magicnpcs:cast <spell> [level] [self|target]`, e.g. `magicnpcs:cast irons_spellbooks:heal 2 self`.
@@ -171,19 +188,24 @@ position. It also plugs into Easy NPC's own systems:
 Owner and faction protection stay active even with the integration switched off — disabling it stops
 Easy NPCs casting, it never removes the rules about who they may not cast at.
 
-Beyond those two, config-gated datapack support covers **Guard Villagers, MCA Reborn, MineColonies,
-Human Companions, More Villagers and VillagersPlus** — each behind a toggle that defaults **off**, so
-nothing changes until you opt in. Any owned or teamed NPC gets friendly-fire safety automatically, with
-no hard dependency.
+**CustomNPCs-Unofficial** *(opt-in, version-pinned)* — respects authored factions, owners, retaliation
+modes, dialog pauses, blocked jobs/roles, and movement modes, repairs injected goals after AI rebuilds,
+supports `conditions.npc_traits`, and provides script triggers, a `cast_pre` veto handshake, a
+`MagicNPCs` script global, and a stored-data mailbox.
+
+Beyond those four, config-gated datapack support covers **Guard Villagers, MineColonies, Human Companions,
+More Villagers and VillagersPlus** — each behind a toggle in `config/magicnpcs-common.toml` that defaults
+**off**, so nothing changes until you opt in. Any owned or teamed NPC gets friendly-fire safety
+automatically, with no hard dependency.
 
 ## Make any mob a spellcaster (datapacks)
 
 A complete, minimal pack is two files under `<world>/datapacks/my_magic/`:
 
-**`pack.mcmeta`** — for 1.20.1, `pack_format` is **15**:
+**`pack.mcmeta`** — for 1.21.1, `pack_format` is **48** (for 1.20.1, **15**):
 
 ```json
-{ "pack": { "pack_format": 15, "description": "My Magic NPCs loadouts" } }
+{ "pack": { "pack_format": 48, "description": "My Magic NPCs loadouts" } }
 ```
 
 **`data/my_magic/spellcasters/skeleton.json`**:
@@ -227,32 +249,37 @@ The full guide is in the README and `docs/loadouts/`.
 
 `/magicnpcs why` · `loadout entity` · `loadout id` · `validate` · `validate resource` · `validate id` ·
 `spells` · `config` · `reconcile` · `audit spells` · `audit status` · `audit cancel` ·
-`school info|set|reroll|clear|auto|pool` · `help`
+`school info|set|reroll|clear|auto|pool` · `training inspect|validate|stats|unlock` ·
+`trace on|off|status|recent|clear` · `commission` · `help`
 
 ## Requirements
 
-- **Minecraft 1.20.1** on **Forge 47+** (built and tested against 47.4.16)
-- **Iron's Spells 'n Spellbooks** — required for any spellcasting — plus its own dependencies
-  **GeckoLib**, **Curios API** and **PlayerAnimator**. Verified against `1.20.1-3.15.x`–`1.20.1-3.16.x`.
+- **Minecraft 1.21.1** on **NeoForge 21.1+** (tested against `21.1.268`, Java 21) **or Minecraft 1.20.1** on **Forge 47.4+** (tested against `47.4.16`, Java 17)
+- **Iron's Spells 'n Spellbooks** — *optional* (required for spellcasting; practical field care & Tome work standalone) — plus its own dependencies
+  **GeckoLib**, **Curios API**, **PlayerAnimator**, and **Iron's Lib** (for `3.16.2+`). Verified against `3.15.0`–`3.16.5` on both loaders.
+- **MCA Reborn** (`7.7.33+`, tested `7.8.5+1.21.1` / `7.7.1+`, tested `7.7.6+1.20.1`) & optional MCA companions (`mcamobcompat`, `mcacrime`, `mcakingdoms`, `mcaconversations`) — *optional*
 - **Villager Recruits** 1.15.0+ — *optional*, enables the recruit features
 - **Easy NPC: Core** 7.11+ — *optional*, enables the Easy NPC features. The separate Easy NPC
   configuration-UI module is **not** required; a core-only install is fully supported.
+- **CustomNPCs-Unofficial** (`1.21.1.20241226` / `1.20.1.20260711`) — *optional*, enables the CustomNPCs bridge.
 
 Magic NPCs does not include any of these; install them separately. Every integration is optional and
-loads safely whether or not that mod is present — with Iron's absent, the mod boots cleanly and simply
-does nothing.
+loads safely whether or not that mod is present — with Iron's absent, spellcasting stays dormant while
+the School Tome, Field Wraps, practical field care, and `/magicnpcs training` + `/magicnpcs trace`
+remain fully functional.
 
 ## Notes
 
-- Gameplay settings are server-side and sync to clients automatically. Modpack authors: the per-mod
-  compat toggles live in `config/magicnpcs-common.toml`, so they're set once rather than per world.
+- Gameplay settings live per world in `<world>/serverconfig/magicnpcs-server.toml` (auto-synced to
+  clients), installation-wide compat toggles live in `config/magicnpcs-common.toml`, and local Tome UI
+  preferences live in `config/magicnpcs-client.toml`.
 - Villagers given a school only cast offensively when something gives them a target — a guard or NPC
   mod, or the opt-in `schools.villagers.selfDefense`. (Raids don't: vanilla never targets for a
   villager.) Their normal peaceful behaviour is otherwise preserved.
 - Mobs that don't use Minecraft's goal system at all (some animation- or brain-driven modded mobs)
   can't be reached by goal injection. `/magicnpcs why` shows this plainly rather than failing silently.
-- Open source under **GNU GPL-3.0** — the same licence declared in the jar's `mods.toml` and in the
-  repository. If this project's CurseForge metadata says anything else, the GPL-3.0 declaration in the
-  source is authoritative.
-- Iron's Spells, Villager Recruits and Easy NPC are compile-only dependencies — none is bundled or
-  redistributed.
+- Open source under **GNU GPL-3.0** — the same licence declared in the jar's `neoforge.mods.toml` /
+  `mods.toml` and in the repository. If this project's CurseForge metadata says anything else, the
+  GPL-3.0 declaration in the source is authoritative.
+- Iron's Spells, MCA Reborn, Villager Recruits, Easy NPC, and CustomNPCs are optional dependencies —
+  none is bundled or redistributed.

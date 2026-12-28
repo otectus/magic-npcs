@@ -32,7 +32,7 @@ import java.util.UUID;
 public final class McaBinding {
 
     private static final String[] PACKAGE_ROOTS = {
-            "forge.net.conczin.mca.",
+            "neoforge.net.conczin.mca.",
             "net.conczin.mca."
     };
 
@@ -161,8 +161,12 @@ public final class McaBinding {
     }
 
     private static McaBinding failed(String reason) {
+        return failed(reason, null, null);
+    }
+
+    private static McaBinding failed(String reason, Class<?> villagerCls, Class<?> zombieCls) {
         return new McaBinding(false, null, reason,
-                null, null, null, null, null, null, null, null, null, null, null,
+                villagerCls, zombieCls, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null);
@@ -180,13 +184,19 @@ public final class McaBinding {
     public static McaBinding probe(ClassLoader loader, boolean resolveStaticValues) {
         String root = detectRoot(loader);
         if (root == null) {
-            return failed("MCA Reborn 7.7.1+ package (forge.net.conczin.mca or net.conczin.mca) not found");
+            return failed("MCA Reborn 7.7.1+ package (neoforge.net.conczin.mca or net.conczin.mca) not found");
         }
+        Class<?> villagerCls = null;
+        Class<?> zombieCls = null;
         try {
             MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-            Class<?> villagerCls = load(loader, root + "entity.VillagerEntityMCA");
+            villagerCls = load(loader, root + "entity.VillagerEntityMCA");
+            try {
+                zombieCls = load(loader, root + "entity.ZombieVillagerEntityMCA");
+            } catch (ClassNotFoundException | LinkageError ex) {
+                return failed(ex.getClass().getSimpleName() + ": " + ex.getMessage(), villagerCls, null);
+            }
             Class<?> villagerLikeCls = load(loader, root + "entity.VillagerLike");
-            Class<?> zombieCls = load(loader, root + "entity.ZombieVillagerEntityMCA");
             Class<?> brainCls = load(loader, root + "entity.ai.brain.VillagerBrain");
             Class<?> cmdHandlerCls = load(loader, root + "entity.interaction.EntityCommandHandler");
             Class<?> memoriesCls = load(loader, root + "entity.ai.Memories");
@@ -242,7 +252,8 @@ public final class McaBinding {
             MethodHandle mhConfigGetInstance = unreflect(lookup, configCls, "getInstance", configCls);
             Field fHearts = configCls.getField("heartsToBeConsideredAsFriend");
             if (fHearts.getType() != int.class) {
-                return failed("Config.heartsToBeConsideredAsFriend has unexpected type " + fHearts.getType());
+                return failed("Config.heartsToBeConsideredAsFriend has unexpected type " + fHearts.getType(),
+                        villagerCls, zombieCls);
             }
             MethodHandle mhConfigHeartsFriend = lookup.unreflectGetter(fHearts);
 
@@ -282,7 +293,7 @@ public final class McaBinding {
                     mhGuardEnemiesIsGuardEnemy, mhTraitsHasTrait,
                     mhConfigGetInstance, mhConfigHeartsFriend);
         } catch (Throwable t) {
-            return failed(t.getClass().getSimpleName() + ": " + t.getMessage());
+            return failed(t.getClass().getSimpleName() + ": " + t.getMessage(), villagerCls, zombieCls);
         }
     }
 
@@ -330,11 +341,11 @@ public final class McaBinding {
     // --- Safe typed invocation wrappers ----------------------------------------------------------
 
     public boolean isVillagerEntity(Entity entity) {
-        return operational && villagerClass != null && villagerClass.isInstance(entity);
+        return villagerClass != null && villagerClass.isInstance(entity);
     }
 
     public boolean isZombieVillagerEntity(Entity entity) {
-        return operational && zombieClass != null && zombieClass.isInstance(entity);
+        return zombieClass != null && zombieClass.isInstance(entity);
     }
 
     public boolean isMcaEntity(Entity entity) {
@@ -342,7 +353,7 @@ public final class McaBinding {
     }
 
     public boolean isAdult(Entity entity) {
-        if (!isVillagerEntity(entity)) return false;
+        if (!operational || !isVillagerEntity(entity)) return false;
         try {
             Object age = mhGetAgeState.invoke(entity);
             return age != null && age == ageAdult;
@@ -353,7 +364,7 @@ public final class McaBinding {
     }
 
     public ResourceLocation getProfessionId(Entity entity) {
-        if (!isVillagerEntity(entity)) return null;
+        if (!operational || !isVillagerEntity(entity)) return null;
         try {
             return (ResourceLocation) mhGetProfessionId.invoke(entity);
         } catch (Throwable t) {
@@ -363,7 +374,7 @@ public final class McaBinding {
     }
 
     public boolean isGuard(Entity entity) {
-        if (!isVillagerEntity(entity)) return false;
+        if (!operational || !isVillagerEntity(entity)) return false;
         try {
             return (boolean) mhIsGuard.invoke(entity);
         } catch (Throwable t) {
@@ -374,7 +385,7 @@ public final class McaBinding {
 
     @SuppressWarnings("unchecked")
     public Brain<?> getMcaBrain(Entity entity) {
-        if (!isVillagerEntity(entity)) return null;
+        if (!operational || !isVillagerEntity(entity)) return null;
         try {
             return (Brain<?>) mhGetMcaBrain.invoke(entity);
         } catch (Throwable t) {
@@ -384,7 +395,7 @@ public final class McaBinding {
     }
 
     public Object getVillagerBrain(Entity entity) {
-        if (!isVillagerEntity(entity)) return null;
+        if (!operational || !isVillagerEntity(entity)) return null;
         try {
             return mhGetVillagerBrain.invoke(entity);
         } catch (Throwable t) {
@@ -504,7 +515,7 @@ public final class McaBinding {
 
     @SuppressWarnings("unchecked")
     public Optional<Player> getInteractingPlayer(Entity entity) {
-        if (!isVillagerEntity(entity)) return Optional.empty();
+        if (!operational || !isVillagerEntity(entity)) return Optional.empty();
         try {
             Object handler = mhGetInteractions.invoke(entity);
             if (handler == null) return Optional.empty();
@@ -517,7 +528,7 @@ public final class McaBinding {
     }
 
     public Optional<Object> getHomeVillage(Entity entity) {
-        if (!isVillagerEntity(entity)) return Optional.empty();
+        if (!operational || !isVillagerEntity(entity)) return Optional.empty();
         try {
             Object res = mhGetResidency.invoke(entity);
             if (res == null) return Optional.empty();
@@ -611,7 +622,7 @@ public final class McaBinding {
     }
 
     public boolean hasTrait(Entity entity, Object traitConstant) {
-        if (!isVillagerEntity(entity) || traitConstant == null) return false;
+        if (!operational || !isVillagerEntity(entity) || traitConstant == null) return false;
         try {
             Object traits = mhGetTraits.invoke(entity);
             if (traits == null) return false;

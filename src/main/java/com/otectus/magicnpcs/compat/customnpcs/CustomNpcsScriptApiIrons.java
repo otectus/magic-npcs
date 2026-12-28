@@ -87,7 +87,7 @@ public final class CustomNpcsScriptApiIrons implements CustomNpcsScriptApi {
     @Override
     public Result getMaxMana(Mob mob) {
         return read(mob, () -> {
-            AttributeInstance max = mob.getAttribute(AttributeRegistry.MAX_MANA.get());
+            AttributeInstance max = mob.getAttribute(AttributeRegistry.MAX_MANA);
             return max == null
                     ? Result.no(ResultCode.NOT_CASTER, "this entity type has no Iron's MAX_MANA attribute")
                     : Result.ok(max.getValue());

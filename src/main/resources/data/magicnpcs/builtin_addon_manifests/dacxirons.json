@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "verified_against": "dacxirons 1.5.4 (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "dacxirons:acid_ball_spell": "DIRECT",
+    "dacxirons:arcane_arrow": "DIRECT",
+    "dacxirons:bloody_arrow": "DIRECT",
+    "dacxirons:crimson_oath": "DIRECT",
+    "dacxirons:eldritch_slash": "DIRECT",
+    "dacxirons:fairys_wish_spell": "DIRECT",
+    "dacxirons:summon_bloodymancer_cultist": "SUMMON",
+    "dacxirons:summon_pyro_knight": "SUMMON",
+    "dacxirons:summon_weakness": "SUMMON",
+    "dacxirons:summonkamath": "SUMMON",
+    "dacxirons:sunleia_beam": "DIRECT",
+    "dacxirons:suns_wrath": "TARGET_ENTITY",
+    "dacxirons:triple_fireball_spell": "DIRECT"
+  }
+}

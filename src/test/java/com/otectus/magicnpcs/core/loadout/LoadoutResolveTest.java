@@ -23,9 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SuppressWarnings("deprecation")
 class LoadoutResolveTest {
 
-    private static final ResourceLocation SKELETON = new ResourceLocation("minecraft", "skeleton");
-    private static final ResourceLocation MAGIC_MISSILE = new ResourceLocation("irons_spellbooks", "magic_missile");
-    private static final ResourceLocation CLERIC = new ResourceLocation("minecraft", "cleric");
+    private static final ResourceLocation SKELETON = ResourceLocation.fromNamespaceAndPath("minecraft", "skeleton");
+    private static final ResourceLocation MAGIC_MISSILE = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile");
+    private static final ResourceLocation CLERIC = ResourceLocation.fromNamespaceAndPath("minecraft", "cleric");
 
     private static SpellcasterLoadout loadout(String source, ResourceLocation profession, boolean replace) {
         return loadout(source, profession, replace, LoadoutSourceTier.DATAPACK, true);
@@ -35,7 +35,7 @@ class LoadoutResolveTest {
                                               LoadoutSourceTier tier, boolean enabled) {
         LoadoutEntry entry = new LoadoutEntry(MAGIC_MISSILE, 1, 1, 0.0, 20.0, 1.5, LoadoutEntry.Role.ATTACK);
         return new SpellcasterLoadout(SKELETON, profession, 100.0, 10.0, List.of(entry),
-                null, null, 1, new ResourceLocation(source), replace, enabled, tier, null,
+                null, null, 1, ResourceLocation.parse(source), replace, enabled, tier, null,
                 NativeAttackPolicy.COEXIST);
     }
 
@@ -175,7 +175,7 @@ class LoadoutResolveTest {
         // cleric bucket off gets a cleric casting school spells anyway, and the switch looks broken.
         SpellcasterLoadout killCleric = loadout("mypack:off", CLERIC, true, LoadoutSourceTier.DATAPACK, false);
         SpellcasterLoadout otherProfession = loadout("pack_b:villager",
-                new ResourceLocation("minecraft", "farmer"), false, LoadoutSourceTier.DATAPACK, true);
+                ResourceLocation.fromNamespaceAndPath("minecraft", "farmer"), false, LoadoutSourceTier.DATAPACK, true);
         LoadoutManager.OverrideResult result =
                 LoadoutManager.resolveOverrides(List.of(killCleric, otherProfession));
         assertTrue(result.suppressedProfessions().contains(CLERIC),

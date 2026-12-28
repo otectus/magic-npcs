@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "verified_against": "dnmmod 1.1.2-hotfix (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "dnmmod:agathys_armor_spell": "DIRECT",
+    "dnmmod:burial_ground": "DIRECT",
+    "dnmmod:caustic_brew": "DIRECT",
+    "dnmmod:chromatic_orb": "DIRECT",
+    "dnmmod:cloud_daggers": "TARGET_ENTITY",
+    "dnmmod:contagion": "TARGET_ENTITY",
+    "dnmmod:dark_bolt": "DIRECT",
+    "dnmmod:eldritch_beams": "DIRECT",
+    "dnmmod:hunger_of_hadar": "DIRECT",
+    "dnmmod:ice_dagger": "DIRECT",
+    "dnmmod:mage_armor": "DIRECT",
+    "dnmmod:mana_shield": "DIRECT",
+    "dnmmod:meteor_swarm": "DIRECT",
+    "dnmmod:night_vision": "DIRECT",
+    "dnmmod:psychic_scream": "DIRECT",
+    "dnmmod:raven_step": "SPECIAL_PREPARATION",
+    "dnmmod:ray_of_enfeeblement": "DIRECT",
+    "dnmmod:summon_darkspawn_larva": "SUMMON",
+    "dnmmod:summon_flame_atronach": "SUMMON",
+    "dnmmod:summon_ravens": "SUMMON",
+    "dnmmod:summon_storm_atronach": "SUMMON",
+    "dnmmod:summon_undead_spirit": "SUMMON",
+    "dnmmod:tall_the_dead": "TARGET_ENTITY",
+    "dnmmod:thick_of_fight": "DIRECT",
+    "dnmmod:thunderwave": "DIRECT",
+    "dnmmod:vortex": "DIRECT"
+  }
+}

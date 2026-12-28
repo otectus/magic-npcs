@@ -75,24 +75,35 @@ public final class NpcAdapters {
      *         what changed is that the answer now reflects all of them rather than only the winner.
      */
     public static NpcAdapter resolve(Mob mob) {
-        List<NpcAdapter> applicable = new ArrayList<>(2);
+        NpcAdapter first = null;
+        List<NpcAdapter> applicable = null;
         NpcAdapter primary = null;
         int bestPriority = Integer.MIN_VALUE;
         for (NpcAdapter adapter : ADAPTERS) {
             if (!adapter.appliesTo(mob)) {
                 continue;
             }
-            applicable.add(adapter);
-            if (adapter.priority() > bestPriority) {
-                bestPriority = adapter.priority();
+            if (first == null) {
+                first = adapter;
                 primary = adapter;
+                bestPriority = adapter.priority();
+            } else {
+                if (applicable == null) {
+                    applicable = new ArrayList<>(3);
+                    applicable.add(first);
+                }
+                applicable.add(adapter);
+                if (adapter.priority() > bestPriority) {
+                    bestPriority = adapter.priority();
+                    primary = adapter;
+                }
             }
         }
-        if (applicable.isEmpty()) {
+        if (first == null) {
             return DEFAULT;
         }
-        if (applicable.size() == 1) {
-            return applicable.get(0); // nothing to compose; keep the concrete class for diagnostics
+        if (applicable == null) {
+            return first; // nothing to compose; zero allocations and concrete class for diagnostics
         }
         return new Composite(List.copyOf(applicable), primary);
     }

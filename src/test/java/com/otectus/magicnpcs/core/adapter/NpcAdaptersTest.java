@@ -32,10 +32,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class NpcAdaptersTest {
 
-    private static final ResourceLocation CUSTOMNPCS = new ResourceLocation("customnpcs", "npc");
-    private static final ResourceLocation EASY_NPC = new ResourceLocation("easy_npc", "npc");
-    private static final ResourceLocation ROLE = new ResourceLocation("customnpcs", "role/trader");
-    private static final ResourceLocation TEAM = new ResourceLocation("magicnpcs", "team/red");
+    private static final ResourceLocation CUSTOMNPCS = ResourceLocation.fromNamespaceAndPath("customnpcs", "npc");
+    private static final ResourceLocation EASY_NPC = ResourceLocation.fromNamespaceAndPath("easy_npc", "npc");
+    private static final ResourceLocation ROLE = ResourceLocation.fromNamespaceAndPath("customnpcs", "role/trader");
+    private static final ResourceLocation TEAM = ResourceLocation.fromNamespaceAndPath("magicnpcs", "team/red");
 
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
     private static final UUID OTHER_OWNER = UUID.fromString("00000000-0000-0000-0000-0000000000bb");

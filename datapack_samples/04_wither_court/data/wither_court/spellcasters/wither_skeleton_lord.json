@@ -36,7 +36,7 @@
     },
     {
       "_comment": "The finisher, held back until the target is nearly dead. cast_chance adds hesitation so it is not automatic.",
-      "spell": "irons_spellbooks:heartstop",
+      "spell": "irons_spellbooks:devour",
       "level": 2,
       "weight": 2,
       "role": "attack",
@@ -52,7 +52,7 @@
     },
     {
       "_comment": "Panic button. when_recently_hurt looks back recent_damage_window ticks, which is clamped to a maximum of 100.",
-      "spell": "irons_spellbooks:ice_block",
+      "spell": "irons_spellbooks:heartstop",
       "level": 1,
       "weight": 1,
       "role": "support",

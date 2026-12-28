@@ -40,19 +40,19 @@ import java.util.UUID;
 public final class SchoolTomeScreen extends Screen {
 
     private static final ResourceLocation PANEL_TEX =
-            new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/panel.png");
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/panel.png");
     private static final ResourceLocation ICON_TEACH =
-            new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/teach.png");
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/teach.png");
     private static final ResourceLocation ICON_LEARNED =
-            new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/learned.png");
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/learned.png");
     private static final ResourceLocation ICON_LOCKED =
-            new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/locked.png");
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/locked.png");
     private static final ResourceLocation ICON_PAUSED =
-            new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/paused.png");
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/paused.png");
     private static final ResourceLocation ICON_SUPPLY =
-            new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/supply.png");
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/supply.png");
     private static final ResourceLocation ICON_CLOCK =
-            new ResourceLocation(MagicNpcs.MODID, "textures/gui/tome/clock.png");
+            ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "textures/gui/tome/clock.png");
 
     private static final int IDEAL_W = 288;
     private static final int IDEAL_H = 190;
@@ -77,6 +77,9 @@ public final class SchoolTomeScreen extends Screen {
     private int panelW;
     private int panelH;
     private boolean compactLayout;
+    private int lastVisibleSlots = 5;
+    private int listTopY;
+    private int listBottomY;
     private final List<Button> rowButtons = new ArrayList<>();
     private final List<TomeProtocol.RowDto> renderedRows = new ArrayList<>();
 
@@ -115,9 +118,16 @@ public final class SchoolTomeScreen extends Screen {
         this.actorRevision = pkt.actorRevision();
         this.lastServerGameTime = pkt.serverGameTime();
         this.syncedClientTick = currentClientTick();
+        boolean statusChanged = this.progressEndTick != pkt.progressEndTick();
         this.progressEndTick = pkt.progressEndTick();
-        if (pkt.messageKey() != null && !pkt.messageKey().isEmpty()) {
+        if (pkt.code() == TomeProtocol.ResultCode.STARTED_PROGRESS) {
+            if (!this.bannerMessage.getString().isEmpty()) {
+                statusChanged = true;
+            }
+            this.bannerMessage = Component.empty();
+        } else if (pkt.messageKey() != null && !pkt.messageKey().isEmpty()) {
             this.bannerMessage = TomeClientHandler.formatMessage(pkt.messageKey(), pkt.messageArgs());
+            statusChanged = true;
         }
         if (pkt.updatedDto() != null) {
             String prevSelectedId = currentSelectedRowId();
@@ -130,6 +140,8 @@ public final class SchoolTomeScreen extends Screen {
             if (this.minecraft != null) {
                 rebuildWidgets();
             }
+        } else if (statusChanged && this.minecraft != null) {
+            rebuildWidgets();
         }
     }
 
@@ -163,33 +175,38 @@ public final class SchoolTomeScreen extends Screen {
     }
 
     private void initFieldNotes() {
-        int footerY = panelTop + panelH - 28;
+        int btnH = compactLayout ? 17 : 20;
+        int footerY = panelTop + panelH - (compactLayout ? 24 : 28);
         boolean acceptHelp = (dto.capabilityBits() & TomeProtocol.CAP_ACCEPT_HELP) != 0;
+        int pageReserve = dto.totalPages() > 1 ? 54 : 0;
 
         // Accept help toggle (non-destructive informational opt-in).
         addRenderableWidget(Button.builder(
                 Component.translatable(acceptHelp ? "gui.magicnpcs.accept_help.on" : "gui.magicnpcs.accept_help.off"),
                 b -> sendAction(TomeProtocol.Action.OPT_IN, "", 0, dto.pageIndex()))
-                .bounds(panelLeft + 10, footerY, Math.min(130, panelW / 2 - 14), 20)
+                .bounds(panelLeft + 10, footerY, Math.max(60, Math.min(130, panelW - 24 - pageReserve)), btnH)
                 .tooltip(Tooltip.create(Component.translatable("gui.magicnpcs.accept_help.tip")))
                 .build());
 
-        addPaginationButtons(footerY);
-        addListRowWidgets(panelTop + 44, footerY - 6);
+        addPaginationButtons(footerY, btnH);
+        int topY = panelTop + (compactLayout ? 38 : 44);
+        addListRowWidgets(topY, footerY - 4 - bottomStatusReserve());
     }
 
     private void initInspect() {
-        int footerY = panelTop + panelH - 28;
+        int btnH = compactLayout ? 17 : 20;
+        int footerY = panelTop + panelH - (compactLayout ? 24 : 28);
+        int upperRowY = footerY - (btnH + 4);
         int caps = dto.capabilityBits();
         int btnX = panelLeft + 10;
         boolean showWatch = (caps & TomeProtocol.CAP_CAN_WATCH) != 0;
         int colCount = showWatch ? 3 : 2;
         int gap = 4;
-        int btnW = Math.max(54, Math.min(82, (panelW - 20 - gap * (colCount - 1)) / colCount));
+        int btnW = Math.max(42, Math.min(82, (panelW - 20 - gap * (colCount - 1)) / colCount));
 
         Button schoolsBtn = Button.builder(Component.translatable("gui.magicnpcs.tab.schools"),
                 b -> sendAction(TomeProtocol.Action.PAGE, "schools", 0, 0))
-                .bounds(btnX, footerY - 24, btnW, 20).build();
+                .bounds(btnX, upperRowY, btnW, btnH).build();
         schoolsBtn.active = (caps & TomeProtocol.CAP_CAN_SCHOOLS) != 0;
         if (!schoolsBtn.active) {
             schoolsBtn.setTooltip(Tooltip.create(Component.translatable(
@@ -199,7 +216,7 @@ public final class SchoolTomeScreen extends Screen {
 
         Button lessonsBtn = Button.builder(Component.translatable("gui.magicnpcs.tab.lessons"),
                 b -> sendAction(TomeProtocol.Action.PAGE, "lessons", 0, 0))
-                .bounds(btnX + btnW + gap, footerY - 24, btnW, 20).build();
+                .bounds(btnX + btnW + gap, upperRowY, btnW, btnH).build();
         lessonsBtn.active = (caps & TomeProtocol.CAP_CAN_LESSONS) != 0;
         if (!lessonsBtn.active) {
             lessonsBtn.setTooltip(Tooltip.create(Component.translatable("gui.magicnpcs.disabled.no_lessons")));
@@ -209,98 +226,123 @@ public final class SchoolTomeScreen extends Screen {
         if (showWatch) {
             addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.watch"),
                     b -> sendAction(TomeProtocol.Action.WATCH, "", 0, 0))
-                    .bounds(btnX + (btnW + gap) * 2, footerY - 24, btnW, 20)
+                    .bounds(btnX + (btnW + gap) * 2, upperRowY, btnW, btnH)
                     .tooltip(Tooltip.create(Component.translatable("gui.magicnpcs.watch.tip")))
                     .build());
         }
 
         // Bottom row: Supply wraps (normal = 1, Shift = fill up to cap) / Remove lesson / Close.
+        boolean hasSupply = (caps & TomeProtocol.CAP_CAN_SUPPLY) != 0;
+        boolean hasRemove = (caps & TomeProtocol.CAP_CAN_REMOVE_LESSON) != 0;
+        int closeW = compactLayout ? 46 : 54;
+        int actionSlots = (hasSupply ? 1 : 0) + (hasRemove ? 1 : 0);
+        int actionW = actionSlots == 0 ? 0
+                : Math.max(44, Math.min(88, (panelW - 20 - closeW - gap * actionSlots) / actionSlots));
         int x = panelLeft + 10;
-        if ((caps & TomeProtocol.CAP_CAN_SUPPLY) != 0) {
+        if (hasSupply) {
             addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.give_wraps"),
                     b -> sendAction(TomeProtocol.Action.PREVIEW, "supply:wrap", hasShiftDown() ? 0 : 1, 0))
-                    .bounds(x, footerY, 88, 20).build());
-            x += 92;
+                    .bounds(x, footerY, actionW, btnH).build());
+            x += actionW + gap;
         }
-        if ((caps & TomeProtocol.CAP_CAN_REMOVE_LESSON) != 0) {
+        if (hasRemove) {
             addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.remove_lesson"),
                     b -> sendAction(TomeProtocol.Action.PREVIEW, "remove:lesson", 0, 0))
-                    .bounds(x, footerY, 88, 20).build());
+                    .bounds(x, footerY, actionW, btnH).build());
         }
 
         addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.close"),
                 b -> onClose())
-                .bounds(panelLeft + panelW - 64, footerY, 54, 20).build());
+                .bounds(panelLeft + panelW - 10 - closeW, footerY, closeW, btnH).build());
     }
 
     private void initPagedList() {
-        int footerY = panelTop + panelH - 28;
+        int btnH = compactLayout ? 17 : 20;
+        int footerY = panelTop + panelH - (compactLayout ? 24 : 28);
         int caps = dto.capabilityBits();
+        int gap = 4;
+        int pageReserve = dto.totalPages() > 1 ? 52 : 0;
+        int backW = compactLayout ? 42 : 54;
 
         // Back button pinned at bottom-left.
         addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.back"),
                 b -> sendAction(TomeProtocol.Action.INSPECT, "", 0, 0))
-                .bounds(panelLeft + 10, footerY, 54, 20).build());
+                .bounds(panelLeft + 10, footerY, backW, btnH).build());
 
+        int bx = panelLeft + 10 + backW + gap;
+        int remainingW = Math.max(40, panelW - 20 - backW - gap - pageReserve);
         if (dto.page() == TomeProtocol.Page.SCHOOLS) {
-            int bx = panelLeft + 68;
-            if ((caps & TomeProtocol.CAP_CAN_STOP) != 0) {
+            boolean canStop = (caps & TomeProtocol.CAP_CAN_STOP) != 0;
+            boolean canAuto = (caps & TomeProtocol.CAP_CAN_AUTO) != 0;
+            int count = (canStop ? 1 : 0) + (canAuto ? 1 : 0);
+            int subW = count == 0 ? 0 : Math.max(38, Math.min(76, (remainingW - gap * (count - 1)) / count));
+            if (canStop) {
                 addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.stop_casting"),
                         b -> sendAction(TomeProtocol.Action.PREVIEW, "stop:cast", 0, 0))
-                        .bounds(bx, footerY, 76, 20).build());
-                bx += 80;
+                        .bounds(bx, footerY, subW, btnH).build());
+                bx += subW + gap;
             }
-            if ((caps & TomeProtocol.CAP_CAN_AUTO) != 0) {
+            if (canAuto) {
                 addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.use_default"),
                         b -> sendAction(TomeProtocol.Action.PREVIEW, "auto:default", 0, 0))
-                        .bounds(bx, footerY, 74, 20).build());
+                        .bounds(bx, footerY, subW, btnH).build());
             }
         } else if (dto.page() == TomeProtocol.Page.LESSONS) {
-            int bx = panelLeft + 68;
-            if ((caps & TomeProtocol.CAP_CAN_SUPPLY) != 0) {
+            boolean canSupply = (caps & TomeProtocol.CAP_CAN_SUPPLY) != 0;
+            boolean canWatch = (caps & TomeProtocol.CAP_CAN_WATCH) != 0;
+            int count = (canSupply ? 1 : 0) + (canWatch ? 1 : 0);
+            int subW = count == 0 ? 0 : Math.max(38, Math.min(76, (remainingW - gap * (count - 1)) / count));
+            if (canSupply) {
                 addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.give_wraps"),
                         b -> sendAction(TomeProtocol.Action.PREVIEW, "supply:wrap", hasShiftDown() ? 0 : 1, 0))
-                        .bounds(bx, footerY, 76, 20).build());
-                bx += 80;
+                        .bounds(bx, footerY, subW, btnH).build());
+                bx += subW + gap;
             }
-            if ((caps & TomeProtocol.CAP_CAN_WATCH) != 0) {
+            if (canWatch) {
                 addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.watch"),
                         b -> sendAction(TomeProtocol.Action.WATCH, "", 0, 0))
-                        .bounds(bx, footerY, 64, 20).build());
+                        .bounds(bx, footerY, subW, btnH).build());
             }
         }
 
-        addPaginationButtons(footerY);
-        addListRowWidgets(panelTop + 34, footerY - 6);
+        addPaginationButtons(footerY, btnH);
+        addListRowWidgets(panelTop + (compactLayout ? 28 : 34), footerY - 4 - bottomStatusReserve());
     }
 
     private void initConfirm() {
-        int footerY = panelTop + panelH - 28;
+        int btnH = compactLayout ? 17 : 20;
+        int footerY = panelTop + panelH - (compactLayout ? 24 : 28);
+        int btnW = Math.max(54, Math.min(80, (panelW - 28) / 2));
         TomeProtocol.PreviewDto p = dto.preview();
         // §10 R15: default focus is informational / Back, never destructive!
         Button backBtn = Button.builder(Component.translatable("gui.magicnpcs.action.back"),
                 b -> sendAction(actorUuid == null ? TomeProtocol.Action.PAGE : TomeProtocol.Action.INSPECT,
                         actorUuid == null ? "field_notes" : "", 0, 0))
-                .bounds(panelLeft + 12, footerY, 80, 20).build();
+                .bounds(panelLeft + 12, footerY, btnW, btnH).build();
         addRenderableWidget(backBtn);
         setInitialFocus(backBtn);
 
         if (p != null) {
             addRenderableWidget(Button.builder(Component.translatable("gui.magicnpcs.action.confirm"),
                     b -> sendAction(p.confirmAction(), p.targetActionId(), p.count(), 0))
-                    .bounds(panelLeft + panelW - 92, footerY, 80, 20).build());
+                    .bounds(panelLeft + panelW - 12 - btnW, footerY, btnW, btnH).build());
         }
     }
 
     private void addListRowWidgets(int topY, int bottomY) {
         List<TomeProtocol.RowDto> rows = dto.rows();
-        int rowHeight = 22;
-        int visibleSlots = Math.max(1, (bottomY - topY) / rowHeight);
+        int rowHeight = compactLayout ? 18 : 22;
+        int btnH = compactLayout ? 17 : 20;
+        this.listTopY = topY;
+        this.listBottomY = Math.max(topY + rowHeight, bottomY);
+        int visibleSlots = Math.max(1, (this.listBottomY - topY) / rowHeight);
+        this.lastVisibleSlots = visibleSlots;
         rowScrollOffset = Math.max(0, Math.min(rowScrollOffset, Math.max(0, rows.size() - visibleSlots)));
 
         int y = topY;
         int iconColW = 18;
-        int rowW = panelW - 24 - iconColW;
+        int scrollColW = rows.size() > visibleSlots ? 8 : 0;
+        int rowW = Math.max(60, panelW - 24 - iconColW - scrollColW);
         for (int i = rowScrollOffset; i < rows.size() && (i - rowScrollOffset) < visibleSlots; i++) {
             final int rowIdx = i;
             TomeProtocol.RowDto row = rows.get(i);
@@ -317,7 +359,7 @@ public final class SchoolTomeScreen extends Screen {
                 if (row.enabled()) {
                     sendAction(row.primaryAction(), row.id(), 0, dto.pageIndex());
                 }
-            }).bounds(panelLeft + 12 + iconColW, y, rowW, 20).build();
+            }).bounds(panelLeft + 12 + iconColW, y, rowW, btnH).build();
 
             btn.active = row.enabled();
             if (!row.enabled() && !row.disabledReasonKey().isEmpty()) {
@@ -343,7 +385,7 @@ public final class SchoolTomeScreen extends Screen {
         }
     }
 
-    private void addPaginationButtons(int footerY) {
+    private void addPaginationButtons(int footerY, int btnH) {
         if (dto.totalPages() <= 1) {
             return;
         }
@@ -351,21 +393,21 @@ public final class SchoolTomeScreen extends Screen {
         Button nextBtn = Button.builder(Component.literal(">"),
                 b -> sendAction(TomeProtocol.Action.PAGE, pageName(dto.page()), 0,
                         Math.min(dto.totalPages() - 1, dto.pageIndex() + 1)))
-                .bounds(right - 22, footerY, 22, 20).build();
+                .bounds(right - 22, footerY, 22, btnH).build();
         nextBtn.active = dto.pageIndex() + 1 < dto.totalPages();
         addRenderableWidget(nextBtn);
 
         Button prevBtn = Button.builder(Component.literal("<"),
                 b -> sendAction(TomeProtocol.Action.PAGE, pageName(dto.page()), 0,
                         Math.max(0, dto.pageIndex() - 1)))
-                .bounds(right - 48, footerY, 22, 20).build();
+                .bounds(right - 48, footerY, 22, btnH).build();
         prevBtn.active = dto.pageIndex() > 0;
         addRenderableWidget(prevBtn);
     }
 
     @Override
-    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        renderBackground(gg);
+    public void renderBackground(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(gg, mouseX, mouseY, partialTick);
         boolean highContrast = MagicNpcsConfig.clientHighContrast();
         if (highContrast) {
             gg.fill(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH, 0xFF101014);
@@ -373,6 +415,12 @@ public final class SchoolTomeScreen extends Screen {
         } else {
             drawNineSlicePanel(gg, panelLeft, panelTop, panelW, panelH);
         }
+    }
+
+    @Override
+    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+        super.render(gg, mouseX, mouseY, partialTick);
+        boolean highContrast = MagicNpcsConfig.clientHighContrast();
 
         int ink = highContrast ? 0xFFFFFFFF : 0xFF2B1E12;
         int mutedInk = highContrast ? 0xFFCCCCCC : 0xFF5C4734;
@@ -386,12 +434,14 @@ public final class SchoolTomeScreen extends Screen {
                 case CONFIRM -> renderConfirmBody(gg, ink, mutedInk, accentInk);
                 default -> renderListHints(gg, mutedInk);
             }
-            renderProgressBar(gg, ink, accentInk);
+            int statusY = panelTop + panelH - (compactLayout ? 35 : 39);
             if (!bannerMessage.getString().isEmpty()) {
-                gg.drawString(this.font, bannerMessage, panelLeft + 12, panelTop + panelH - 39, accentInk, false);
+                gg.drawString(this.font, bannerMessage, panelLeft + 12, statusY, accentInk, false);
+                statusY -= 11;
             }
+            renderProgressBar(gg, statusY, accentInk);
+            renderScrollbar(gg, mutedInk, accentInk);
         }
-        super.render(gg, mouseX, mouseY, partialTick);
         renderRowIcons(gg);
     }
 
@@ -404,14 +454,29 @@ public final class SchoolTomeScreen extends Screen {
             if (tex == null) {
                 tex = row.enabled() ? ICON_TEACH : ICON_LOCKED;
             }
-            gg.blit(tex, panelLeft + 12, btn.getY() + 2, 0, 0, 16, 16, 16, 16);
+            int iconY = btn.getY() + Math.max(0, (btn.getHeight() - 16) / 2);
+            gg.blit(tex, panelLeft + 12, iconY, 0, 0, 16, 16, 16, 16);
         }
+    }
+
+    private void renderScrollbar(GuiGraphics gg, int trackColor, int thumbColor) {
+        if (dto == null || dto.rows().size() <= lastVisibleSlots || listBottomY <= listTopY) {
+            return;
+        }
+        int total = dto.rows().size();
+        int trackH = Math.max(16, listBottomY - listTopY - 2);
+        int trackX = panelLeft + panelW - 14;
+        gg.fill(trackX, listTopY, trackX + 3, listTopY + trackH, (trackColor & 0x00FFFFFF) | 0x55000000);
+        int thumbH = Math.max(10, (trackH * lastVisibleSlots) / total);
+        int maxOffset = Math.max(1, total - lastVisibleSlots);
+        int thumbY = listTopY + ((trackH - thumbH) * Math.min(rowScrollOffset, maxOffset)) / maxOffset;
+        gg.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, thumbColor);
     }
 
     private void renderHeader(GuiGraphics gg, int ink, int mutedInk, int accentInk) {
         Component title = dto.page() == TomeProtocol.Page.FIELD_NOTES
                 ? Component.translatable("gui.magicnpcs.field_notes")
-                : Component.literal(dto.subjectName());
+                : prettyKeyOrLiteral(dto.subjectName());
         gg.drawString(this.font, title, panelLeft + 12, panelTop + 10, ink, false);
         if (!dto.roleKey().isEmpty()) {
             Component role = Component.translatable(dto.roleKey());
@@ -517,7 +582,7 @@ public final class SchoolTomeScreen extends Screen {
         }
     }
 
-    private void renderProgressBar(GuiGraphics gg, int ink, int accentInk) {
+    private void renderProgressBar(GuiGraphics gg, int drawY, int accentInk) {
         if (progressEndTick <= 0L) {
             return;
         }
@@ -534,7 +599,46 @@ public final class SchoolTomeScreen extends Screen {
             int dots = (int) ((estServerNow / 8L) % 4L);
             text = text.copy().append(".".repeat(dots));
         }
-        gg.drawString(this.font, text, panelLeft + 12, panelTop + panelH - 50, accentInk, false);
+        gg.drawString(this.font, text, panelLeft + 12, drawY, accentInk, false);
+    }
+
+    private boolean hasActiveProgress() {
+        if (progressEndTick <= 0L) {
+            return false;
+        }
+        long elapsed = Math.max(0L, currentClientTick() - syncedClientTick);
+        return progressEndTick > (lastServerGameTime + elapsed);
+    }
+
+    private int bottomStatusReserve() {
+        boolean hasBanner = !bannerMessage.getString().isEmpty();
+        boolean hasProgress = hasActiveProgress();
+        return (hasBanner ? 12 : 0) + (hasProgress ? 12 : 0);
+    }
+
+    private boolean scrollRowsBy(int deltaRows) {
+        if (dto == null || deltaRows == 0 || dto.rows().size() <= lastVisibleSlots) {
+            return false;
+        }
+        int maxOffset = Math.max(0, dto.rows().size() - lastVisibleSlots);
+        int nextOffset = Math.max(0, Math.min(maxOffset, rowScrollOffset + deltaRows));
+        if (nextOffset == rowScrollOffset) {
+            return false;
+        }
+        rowScrollOffset = nextOffset;
+        if (this.minecraft != null) {
+            rebuildWidgets();
+        }
+        return true;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        int step = scrollY > 0.0D ? -1 : (scrollY < 0.0D ? 1 : 0);
+        if (scrollRowsBy(step)) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     /** Draw 9-sliced 64x64 parchment texture with 8px stitched edges (§10 R15). */
@@ -570,11 +674,26 @@ public final class SchoolTomeScreen extends Screen {
             onClose();
             return true;
         }
-        if (!rowButtons.isEmpty() && (keyCode == GLFW.GLFW_KEY_DOWN || keyCode == GLFW.GLFW_KEY_UP)) {
+        if (dto != null && !dto.rows().isEmpty() && !rowButtons.isEmpty()
+                && (keyCode == GLFW.GLFW_KEY_DOWN || keyCode == GLFW.GLFW_KEY_UP)) {
             int dir = keyCode == GLFW.GLFW_KEY_DOWN ? 1 : -1;
-            int next = Math.max(0, Math.min(rowButtons.size() - 1, Math.max(0, selectedRowIndex - rowScrollOffset) + dir));
-            setFocused(rowButtons.get(next));
-            selectedRowIndex = rowScrollOffset + next;
+            int base = selectedRowIndex < 0 ? rowScrollOffset : selectedRowIndex;
+            selectedRowIndex = Math.max(0, Math.min(dto.rows().size() - 1, base + dir));
+            if (selectedRowIndex < rowScrollOffset) {
+                rowScrollOffset = selectedRowIndex;
+                if (this.minecraft != null) {
+                    rebuildWidgets();
+                }
+            } else if (selectedRowIndex >= rowScrollOffset + lastVisibleSlots) {
+                rowScrollOffset = Math.max(0, selectedRowIndex - lastVisibleSlots + 1);
+                if (this.minecraft != null) {
+                    rebuildWidgets();
+                }
+            }
+            int visibleIdx = selectedRowIndex - rowScrollOffset;
+            if (visibleIdx >= 0 && visibleIdx < rowButtons.size()) {
+                setFocused(rowButtons.get(visibleIdx));
+            }
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

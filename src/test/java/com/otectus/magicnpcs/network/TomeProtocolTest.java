@@ -90,4 +90,27 @@ class TomeProtocolTest {
         FriendlyByteBuf hugeS2C = new FriendlyByteBuf(Unpooled.wrappedBuffer(new byte[TomeProtocol.MAX_S2C_BYTES + 1]));
         assertThrows(IllegalArgumentException.class, () -> OpenTomePacket.decode(hugeS2C));
     }
+
+    /** MN-AUD-020: multi-byte UTF-8 truncation backs up to codepoint boundaries with zero U+FFFD corruption. */
+    @Test
+    void multiByteUtf8TruncationNeverSlicesMidCodepoint() {
+        String[] samples = {
+                "é".repeat(60),
+                "魔法師".repeat(30),
+                "🧙".repeat(25)
+        };
+        for (String sample : samples) {
+            for (int limit : new int[]{61, 62, 63, 64, 65}) {
+                FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+                TomeProtocol.writeBoundedUtf8Bytes(buf, sample, limit);
+                String decoded = TomeProtocol.readBoundedString(buf, limit);
+                assertTrue(decoded.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= limit,
+                        "decoded UTF-8 byte length must stay <= " + limit);
+                assertFalse(decoded.contains("\uFFFD"),
+                        "truncating at limit=" + limit + " sliced mid-codepoint and produced U+FFFD: " + decoded);
+                assertTrue(sample.startsWith(decoded),
+                        "truncated string must remain an exact valid prefix of the input");
+            }
+        }
+    }
 }

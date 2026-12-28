@@ -55,31 +55,31 @@ public final class RecipientPolicy {
         for (String path : new String[]{
                 "heal", "greater_heal", "oakskin", "evasion",
                 "invisibility", "spider_aspect", "angel_wing", "heartstop"}) {
-            m.put(new ResourceLocation(IRONS, path), new Rule(
+            m.put(ResourceLocation.fromNamespaceAndPath(IRONS, path), new Rule(
                     Classification.NATIVE_SELF, CastIntent.SELF, true, false, 0.0D,
                     "native self-only support"));
         }
         // Ally-only target-entity heal (§7 R05).
-        m.put(new ResourceLocation(IRONS, "blessing_of_life"), new Rule(
+        m.put(ResourceLocation.fromNamespaceAndPath(IRONS, "blessing_of_life"), new Rule(
                 Classification.ALLY_ENTITY, CastIntent.ALLY, true, true, 0.0D,
                 "verified single-ally entity-bound heal"));
         // Default self, optional explicit authored ally (§7 R05).
-        m.put(new ResourceLocation(IRONS, "haste"), new Rule(
+        m.put(ResourceLocation.fromNamespaceAndPath(IRONS, "haste"), new Rule(
                 Classification.SELF_OR_EXPLICIT_ALLY, CastIntent.SELF, true, true, 0.0D,
                 "default self; explicit authored ally requires verified target match (no self fallback)"));
         // Ally-centered field (§7 R05).
-        m.put(new ResourceLocation(IRONS, "healing_circle"), new Rule(
+        m.put(ResourceLocation.fromNamespaceAndPath(IRONS, "healing_circle"), new Rule(
                 Classification.ALLY_AREA_FIELD, CastIntent.ALLY, false, true, 4.0D,
                 "ally-centered verified field with conservative area clearance"));
         // 3 Self-centered area buffs (§7 R05).
         for (String path : new String[]{"cleanse", "fortify", "cloud_of_regeneration"}) {
-            m.put(new ResourceLocation(IRONS, path), new Rule(
+            m.put(ResourceLocation.fromNamespaceAndPath(IRONS, path), new Rule(
                     Classification.SELF_AREA_FIELD, CastIntent.SELF_AREA, false, false, 6.0D,
                     "self-centered area requiring no conflicting occupants at launch"));
         }
         // 4 Placement/damage/targeting/movement hazards (§7 R05).
         for (String path : new String[]{"shield", "fang_ward", "ice_block", "frost_step"}) {
-            m.put(new ResourceLocation(IRONS, path), new Rule(
+            m.put(ResourceLocation.fromNamespaceAndPath(IRONS, path), new Rule(
                     Classification.HAZARD_EXCLUDED, null, false, false, 0.0D,
                     "excluded from generated passive support and lessons due to placement/damage/movement hazard"));
         }

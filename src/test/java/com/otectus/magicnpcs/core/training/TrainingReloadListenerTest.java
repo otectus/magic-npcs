@@ -22,11 +22,11 @@ class TrainingReloadListenerTest {
         assertEquals(2, defaults.startingLessons().size());
         assertTrue(defaults.startingLessons().stream().allMatch(LessonDefinition::isPractical));
         // Armory unlocks clear_shot for smiths dynamically (§8 R11).
-        ResourceLocation toolsmith = new ResourceLocation("minecraft", "toolsmith");
+        ResourceLocation toolsmith = ResourceLocation.fromNamespaceAndPath("minecraft", "toolsmith");
         assertFalse(defaults.teacherSubjectsForProfession(toolsmith, false)
-                .contains(new ResourceLocation("magicnpcs", "clear_shot")));
+                .contains(ResourceLocation.fromNamespaceAndPath("magicnpcs", "clear_shot")));
         assertTrue(defaults.teacherSubjectsForProfession(toolsmith, true)
-                .contains(new ResourceLocation("magicnpcs", "clear_shot")));
+                .contains(ResourceLocation.fromNamespaceAndPath("magicnpcs", "clear_shot")));
     }
 
     @Test
@@ -56,12 +56,12 @@ class TrainingReloadListenerTest {
 
         TrainingReloadListener.Prepared prep = new TrainingReloadListener.Prepared(
                 List.of(
-                        new TrainingReloadListener.RawEntry(new ResourceLocation("magicnpcs", "dress_wounds"), "pack", dupKeyJson, null),
-                        new TrainingReloadListener.RawEntry(new ResourceLocation("test", "bad_range"), "pack", unusedRangeJson, null),
-                        new TrainingReloadListener.RawEntry(new ResourceLocation("test", "bad_start"), "pack", magicalStartJson, null)
+                        new TrainingReloadListener.RawEntry(ResourceLocation.fromNamespaceAndPath("magicnpcs", "dress_wounds"), "pack", dupKeyJson, null),
+                        new TrainingReloadListener.RawEntry(ResourceLocation.fromNamespaceAndPath("test", "bad_range"), "pack", unusedRangeJson, null),
+                        new TrainingReloadListener.RawEntry(ResourceLocation.fromNamespaceAndPath("test", "bad_start"), "pack", magicalStartJson, null)
                 ),
                 List.of(
-                        new TrainingReloadListener.RawEntry(new ResourceLocation("magicnpcs", "healer"), "pack", civilianAtkJson, null)
+                        new TrainingReloadListener.RawEntry(ResourceLocation.fromNamespaceAndPath("magicnpcs", "healer"), "pack", civilianAtkJson, null)
                 ),
                 List.of()
         );
@@ -69,13 +69,13 @@ class TrainingReloadListenerTest {
         TrainingCatalog result = TrainingReloadListener.parseAndBuild(prep, prior);
         assertFalse(result.problems().isEmpty());
         // Paired rollback retains prior valid entries EXCEPT conflicted corrupt override IDs!
-        assertNull(result.lesson(new ResourceLocation("magicnpcs", "dress_wounds")),
+        assertNull(result.lesson(ResourceLocation.fromNamespaceAndPath("magicnpcs", "dress_wounds")),
                 "Corrupt override of dress_wounds must stay suppressed rather than re-enabling lower layer");
-        assertNotNull(result.lesson(new ResourceLocation("magicnpcs", "put_out_flames")),
+        assertNotNull(result.lesson(ResourceLocation.fromNamespaceAndPath("magicnpcs", "put_out_flames")),
                 "Unrelated valid prior lessons stay retained in coherent pair");
-        assertNull(result.allRoles().get(new ResourceLocation("magicnpcs", "healer")),
+        assertNull(result.allRoles().get(ResourceLocation.fromNamespaceAndPath("magicnpcs", "healer")),
                 "Corrupt override of healer role must stay suppressed");
-        assertNotNull(result.allRoles().get(new ResourceLocation("magicnpcs", "warden")));
+        assertNotNull(result.allRoles().get(ResourceLocation.fromNamespaceAndPath("magicnpcs", "warden")));
     }
 
     @Test
@@ -92,21 +92,21 @@ class TrainingReloadListenerTest {
                 """;
         TrainingReloadListener.Prepared prep = new TrainingReloadListener.Prepared(
                 List.of(
-                        new TrainingReloadListener.RawEntry(new ResourceLocation("magicnpcs", "dress_wounds"), "p", validLesson, null),
-                        new TrainingReloadListener.RawEntry(new ResourceLocation("magicnpcs", "second_wind"), "p", tomb, null)
+                        new TrainingReloadListener.RawEntry(ResourceLocation.fromNamespaceAndPath("magicnpcs", "dress_wounds"), "p", validLesson, null),
+                        new TrainingReloadListener.RawEntry(ResourceLocation.fromNamespaceAndPath("magicnpcs", "second_wind"), "p", tomb, null)
                 ),
                 List.of(
-                        new TrainingReloadListener.RawEntry(new ResourceLocation("magicnpcs", "healer"), "p", roleReferencingTombstone, null)
+                        new TrainingReloadListener.RawEntry(ResourceLocation.fromNamespaceAndPath("magicnpcs", "healer"), "p", roleReferencingTombstone, null)
                 ),
                 List.of()
         );
 
         TrainingCatalog cat = TrainingReloadListener.parseAndBuild(prep, TrainingCatalog.createDefaults());
         assertTrue(cat.problems().isEmpty(), "Referencing a deliberately disabled tombstone must not error");
-        assertNull(cat.lesson(new ResourceLocation("magicnpcs", "second_wind")));
-        ResidentRole healer = cat.roleForProfession(new ResourceLocation("minecraft", "cleric"));
+        assertNull(cat.lesson(ResourceLocation.fromNamespaceAndPath("magicnpcs", "second_wind")));
+        ResidentRole healer = cat.roleForProfession(ResourceLocation.fromNamespaceAndPath("minecraft", "cleric"));
         assertNotNull(healer);
-        assertEquals(List.of(new ResourceLocation("magicnpcs", "dress_wounds")), healer.subjects());
+        assertEquals(List.of(ResourceLocation.fromNamespaceAndPath("magicnpcs", "dress_wounds")), healer.subjects());
     }
 
     @Test
@@ -117,7 +117,7 @@ class TrainingReloadListenerTest {
             for (java.nio.file.Path p : s.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
                 String stem = p.getFileName().toString().replace(".json", "");
                 rawLessons.add(new TrainingReloadListener.RawEntry(
-                        new ResourceLocation("magicnpcs", stem), "generated", java.nio.file.Files.readString(p), null));
+                        ResourceLocation.fromNamespaceAndPath("magicnpcs", stem), "generated", java.nio.file.Files.readString(p), null));
             }
         }
         List<TrainingReloadListener.RawEntry> rawRoles = new java.util.ArrayList<>();
@@ -125,7 +125,7 @@ class TrainingReloadListenerTest {
             for (java.nio.file.Path p : s.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
                 String stem = p.getFileName().toString().replace(".json", "");
                 rawRoles.add(new TrainingReloadListener.RawEntry(
-                        new ResourceLocation("magicnpcs", stem), "generated", java.nio.file.Files.readString(p), null));
+                        ResourceLocation.fromNamespaceAndPath("magicnpcs", stem), "generated", java.nio.file.Files.readString(p), null));
             }
         }
         assertEquals(8, rawLessons.size(), "Expected 8 generated field_lessons");

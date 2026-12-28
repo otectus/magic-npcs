@@ -1,8 +1,9 @@
 package com.otectus.magicnpcs.compat;
 
 import com.otectus.magicnpcs.MagicNpcs;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.ModList;
+import com.otectus.magicnpcs.config.MagicNpcsConfig;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 
 import java.util.Set;
 
@@ -29,7 +30,7 @@ public final class CustomNpcsCompat {
      * constant, not a config key: allowing an operator to declare an untested build supported would
      * turn a clear "unsupported" message into an unexplained crash.
      */
-    public static final Set<String> SUPPORTED_VERSIONS = Set.of("1.20.1.20260711");
+    public static final Set<String> SUPPORTED_VERSIONS = Set.of("1.21.1.20241226");
 
     /** What the bridge is doing, in the order it can progress through. */
     public enum Status {
@@ -66,9 +67,13 @@ public final class CustomNpcsCompat {
         if (c != null) {
             return c;
         }
+        ModList list = ModList.get();
+        if (list == null) {
+            return false;
+        }
         synchronized (CustomNpcsCompat.class) {
             if (cached == null) {
-                cached = ModList.get().isLoaded(MODID);
+                cached = list.isLoaded(MODID);
             }
             return cached;
         }
@@ -80,7 +85,11 @@ public final class CustomNpcsCompat {
         if (override != null) {
             return override;
         }
-        return ModList.get().getModContainerById(MODID)
+        ModList list = ModList.get();
+        if (list == null) {
+            return null;
+        }
+        return list.getModContainerById(MODID)
                 .map(container -> container.getModInfo().getVersion().toString())
                 .orElse(null);
     }
@@ -102,6 +111,7 @@ public final class CustomNpcsCompat {
     public static void init(IEventBus modBus) {
         if (!isLoaded()) {
             status = Status.ABSENT;
+            refreshStatus();
             MagicNpcs.LOGGER.debug("[magicnpcs] CustomNPCs is not installed; bridge not started.");
             return;
         }
@@ -109,6 +119,7 @@ public final class CustomNpcsCompat {
         if (version == null || !SUPPORTED_VERSIONS.contains(version)) {
             status = Status.PRESENT_UNSUPPORTED;
             statusDetail = "detected " + version;
+            refreshStatus();
             // Exactly one ERROR line, naming everything needed to act on it. A per-tick or per-NPC
             // complaint about an unsupported build would bury the one message that matters.
             MagicNpcs.LOGGER.error("[magicnpcs] CustomNPCs {} is installed, but this build of Magic NPCs "
@@ -119,10 +130,28 @@ public final class CustomNpcsCompat {
         }
         try {
             Class.forName(INTEGRATION_CLASS).getMethod("init", IEventBus.class).invoke(null, modBus);
-            initialised = true;
+            initialised = status != Status.PROBE_FAILED && status != Status.DISABLED_ERROR;
+            refreshStatus();
         } catch (ReflectiveOperationException | LinkageError ex) {
             markError("the CustomNPCs integration could not be started", ex);
         }
+    }
+
+    /**
+     * Reset per-world bridge degradation or runtime fault status when a fresh server starts in the
+     * same JVM after a clean one-time API probe (MN-AUD-010).
+     */
+    public static void onServerActivating() {
+        if (!initialised) {
+            return;
+        }
+        if (status == Status.ACTIVE_FULL
+                || status == Status.DEGRADED_AI_REPAIR
+                || status == Status.DISABLED_ERROR) {
+            status = Status.ACTIVE_PUBLIC_API;
+            statusDetail = "";
+        }
+        refreshStatus();
     }
 
     /**
@@ -177,6 +206,7 @@ public final class CustomNpcsCompat {
     public static void markProbeFailed(String detail) {
         status = Status.PROBE_FAILED;
         statusDetail = detail;
+        refreshStatus();
     }
 
     /** The public-API surface is registered and running. */
@@ -186,12 +216,14 @@ public final class CustomNpcsCompat {
         }
         status = Status.ACTIVE_PUBLIC_API;
         statusDetail = "";
+        refreshStatus();
     }
 
     /** Promote to the full feature set. Only ever from {@link Status#ACTIVE_PUBLIC_API}. */
     public static void markActiveFull() {
         if (status == Status.ACTIVE_PUBLIC_API) {
             status = Status.ACTIVE_FULL;
+            refreshStatus();
         }
     }
 
@@ -202,6 +234,7 @@ public final class CustomNpcsCompat {
         }
         status = Status.DEGRADED_AI_REPAIR;
         statusDetail = detail;
+        refreshStatus();
     }
 
     /** The bridge has stopped after a fault. Retains the <em>first</em> throwable, which is the useful one. */
@@ -211,7 +244,41 @@ public final class CustomNpcsCompat {
         if (firstFailure == null) {
             firstFailure = cause;
         }
+        refreshStatus();
         MagicNpcs.LOGGER.error("[magicnpcs] CustomNPCs bridge disabled: {}", detail, cause);
+    }
+
+    /** Publish/refresh CustomNPCs' neutral {@link BridgeStatus} summary (MN-AUD-024). */
+    public static void refreshStatus() {
+        if (status == Status.ABSENT && !isLoaded()) {
+            BridgeStatus.register(new BridgeStatus(MODID, "CustomNPCs",
+                    BridgeStatus.State.ABSENT, "", Set.of(), ""));
+            return;
+        }
+        String rawVer = detectedVersion();
+        String ver = rawVer == null ? "unknown" : rawVer;
+        if (status == Status.PRESENT_UNSUPPORTED || status == Status.PROBE_FAILED) {
+            BridgeStatus.register(new BridgeStatus(MODID, "CustomNPCs",
+                    BridgeStatus.State.UNSUPPORTED, ver, Set.of(), statusDetail));
+            return;
+        }
+        if (status == Status.DISABLED_ERROR) {
+            BridgeStatus.register(new BridgeStatus(MODID, "CustomNPCs",
+                    BridgeStatus.State.ERROR, ver, Set.of(), statusDetail));
+            return;
+        }
+        boolean enabled = !MagicNpcsConfig.COMMON_SPEC.isLoaded() || MagicNpcsConfig.customNpcsBridgeEnabled();
+        if (!enabled) {
+            BridgeStatus.register(new BridgeStatus(MODID, "CustomNPCs",
+                   BridgeStatus.State.DISABLED, ver, Set.of(), "customnpcs.bridgeEnabled is false"));
+            return;
+        }
+        BridgeStatus.State bsState = status == Status.DEGRADED_AI_REPAIR
+                ? BridgeStatus.State.DEGRADED : BridgeStatus.State.ACTIVE;
+        BridgeStatus.register(new BridgeStatus(MODID, "CustomNPCs",
+                bsState, ver,
+                Set.of("ownership", "factions", "roles_jobs", "dialog_pause", "ai_repair", "scripting"),
+                statusDetail));
     }
 
     /** One line for {@code /magicnpcs config}: the status, and whatever explains it. */

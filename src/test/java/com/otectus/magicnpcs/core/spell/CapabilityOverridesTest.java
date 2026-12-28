@@ -18,7 +18,7 @@ class CapabilityOverridesTest {
                 CapabilityOverrides.parse(List.of("traveloptics:tidal_lance=TARGET_ENTITY"));
         assertTrue(parsed.problems().isEmpty());
         assertEquals(SpellCapability.TARGET_ENTITY,
-                parsed.overrides().get(new ResourceLocation("traveloptics", "tidal_lance")));
+                parsed.overrides().get(ResourceLocation.fromNamespaceAndPath("traveloptics", "tidal_lance")));
     }
 
     @Test
@@ -26,7 +26,7 @@ class CapabilityOverridesTest {
         CapabilityOverrides.Parsed parsed =
                 CapabilityOverrides.parse(List.of("traveloptics:tidal_lance=direct"));
         assertEquals(SpellCapability.DIRECT,
-                parsed.overrides().get(new ResourceLocation("traveloptics", "tidal_lance")));
+                parsed.overrides().get(ResourceLocation.fromNamespaceAndPath("traveloptics", "tidal_lance")));
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.otectus.magicnpcs.core.caster.CasterMovementGoal;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
 import com.otectus.magicnpcs.core.caster.ReconcileReason;
 import com.otectus.magicnpcs.core.caster.ReconcileResult;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.loadout.LoadoutEquipment;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.NativeAttackPolicy;
@@ -133,6 +134,23 @@ public final class CasterReconciler {
 
             if (state != null || result.outcome() != ReconcileResult.Outcome.NOT_APPLICABLE) {
                 ManagedCasterState.of(mob).recordResult(result);
+            } else if (NpcAdapters.resolve(mob).schoolAssignable(mob)) {
+                // Track initial rank/level on progression NPCs (Recruits / Easy NPC) even below minRankToCast
+                // so checkPeriodicRefresh detects promotions into caster eligibility (A11 / R13).
+                ManagedCasterState st = ManagedCasterState.of(mob);
+                st.setLastKnownAdapterLevel(NpcAdapters.resolve(mob).level(mob));
+                st.recordResult(result);
+            }
+            if (result.outcome() != ReconcileResult.Outcome.NOT_APPLICABLE) {
+                if (CastTelemetry.isTraceEnabled()) {
+                    CastTelemetry.recordReconcile(ManagedCasterState.gameTime(mob), mob.getUUID(),
+                            String.valueOf(EntityType.getKey(mob.getType())),
+                            result.outcome().name(), result.reason().name(),
+                            LoadoutManager.generation(),
+                            ctx == null ? 0 : ctx.leases().activeLeaseCount());
+                } else {
+                    CastTelemetry.recordReconcile(0L, null, null, result.outcome().name(), null, 0, 0);
+                }
             }
             if (MagicNpcsConfig.debugLogging() && result.outcome() != ReconcileResult.Outcome.NOT_APPLICABLE) {
                 MagicNpcs.LOGGER.info("[reconcile:{}] {} — {}", reason.name().toLowerCase(Locale.ROOT),
@@ -153,8 +171,8 @@ public final class CasterReconciler {
 
         // 1. PREFLIGHT FIRST (A05): verify attributes and construct prospective goal BEFORE touching
         //    any existing goal, attribute base, economy, suppression, or equipment!
-        AttributeInstance maxMana = mob.getAttribute(AttributeRegistry.MAX_MANA.get());
-        AttributeInstance manaRegen = mob.getAttribute(AttributeRegistry.MANA_REGEN.get());
+        AttributeInstance maxMana = mob.getAttribute(AttributeRegistry.MAX_MANA);
+        AttributeInstance manaRegen = mob.getAttribute(AttributeRegistry.MANA_REGEN);
         if (maxMana == null || manaRegen == null) {
             return ReconcileResult.of(ReconcileResult.Outcome.FAILED,
                     ReconcileResult.ReasonCode.NO_MANA_ATTRIBUTES,
@@ -310,14 +328,14 @@ public final class CasterReconciler {
         if (owned == null) {
             return;
         }
-        AttributeInstance maxMana = mob.getAttribute(AttributeRegistry.MAX_MANA.get());
+        AttributeInstance maxMana = mob.getAttribute(AttributeRegistry.MAX_MANA);
         if (maxMana != null) {
             Double restoreMax = owned.consumeMaxManaRestoreIfUnchanged(maxMana.getBaseValue());
             if (restoreMax != null) {
                 maxMana.setBaseValue(restoreMax);
             }
         }
-        AttributeInstance manaRegen = mob.getAttribute(AttributeRegistry.MANA_REGEN.get());
+        AttributeInstance manaRegen = mob.getAttribute(AttributeRegistry.MANA_REGEN);
         if (manaRegen != null) {
             Double restoreRegen = owned.consumeManaRegenRestoreIfUnchanged(manaRegen.getBaseValue());
             if (restoreRegen != null) {

@@ -37,8 +37,8 @@ import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -86,7 +86,7 @@ public final class IronsCastingTests {
         // Per-spell cast_chance=1 (not the global config) so concurrently-running sibling tests that
         // mutate the global castChance can't starve this one.
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.SKELETON), 200.0, 0.0, List.of(entry));
@@ -116,7 +116,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         double maxMana = primeMana(helper, caster, 300.0);
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "devour"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "devour"),
                 1, 1, 0.0, 8.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 300.0, 0.0, List.of(entry));
@@ -149,7 +149,7 @@ public final class IronsCastingTests {
         // castChance can't interfere. windup null → the goal channels for the spell's own Iron's
         // cast time (root channels ~40 ticks), then completes via onCast + onServerCastComplete.
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "root"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "root"),
                 1, 1, 0.0, 16.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, null, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 500.0, 0.0, List.of(entry));
@@ -186,7 +186,7 @@ public final class IronsCastingTests {
         primeMana(helper, caster, 500.0);
         // Per-spell cast_chance=1 so sibling tests mutating the global castChance can't starve it.
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "stomp"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "stomp"),
                 1, 1, 0.0, 5.0, 4.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, null, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 500.0, 0.0, List.of(entry));
@@ -210,11 +210,12 @@ public final class IronsCastingTests {
         });
     }
 
-    /** Adapter path: a Villager Recruit casts (skips cleanly if Recruits is absent). */
+    /** Adapter path: a Villager Recruit casts (requires Recruits to be loaded under positive profile). */
     public static void recruitCasts(GameTestHelper helper) {
         EntityType<?> type = recruitType();
         if (type == null) {
-            helper.succeed(); // Recruits not installed — nothing to assert
+            com.otectus.magicnpcs.gametest.PositiveProfile.missingHostCapability(
+                    helper, "recruitCasts", "recruits is loaded, but recruits:recruit entity type is missing");
             return;
         }
         // A recruit only attacks (and so only casts) when its command state allows it and the
@@ -235,8 +236,8 @@ public final class IronsCastingTests {
 
         Mob caster = (Mob) helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
-        AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA.get());
-        AttributeInstance regenAttr = caster.getAttribute(AttributeRegistry.MANA_REGEN.get());
+        AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA);
+        AttributeInstance regenAttr = caster.getAttribute(AttributeRegistry.MANA_REGEN);
         if (maxAttr == null || regenAttr == null) {
             helper.fail("husk is missing Iron's mana attributes");
             return;
@@ -250,7 +251,7 @@ public final class IronsCastingTests {
         // can't starve the "must cast once HP drops" half (the execute condition still gates eligibility).
         CastCondition execute = new CastCondition(null, 0.5, null, null, null, null);
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 16.0, 1.0, LoadoutEntry.Role.ATTACK,
                 1.0, null, null, 0, execute);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
@@ -301,7 +302,7 @@ public final class IronsCastingTests {
         // primes mana — without an applied loadout the caster's mana would be uninitialised.)
         double maxMana = primeMana(helper, caster, 200.0);
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 16.0, 1.0, LoadoutEntry.Role.ATTACK, null, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 200.0, 0.0, List.of(entry));
@@ -341,7 +342,7 @@ public final class IronsCastingTests {
         double maxMana = primeMana(helper, caster, 200.0);
 
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
                 1.0, null, null, 0, null); // windup 0 = instant: the stale-direction case the fix targets
         SpellcasterLoadout loadout = new SpellcasterLoadout(
@@ -388,7 +389,7 @@ public final class IronsCastingTests {
         double maxMana = primeMana(helper, caster, 200.0);
 
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 16.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 200.0, 0.0, List.of(entry));
@@ -430,7 +431,7 @@ public final class IronsCastingTests {
         double maxMana = primeMana(helper, caster, 200.0);
 
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("magic_missile"), // bare → minecraft:magic_missile → retried as irons_spellbooks:
+                ResourceLocation.parse("magic_missile"), // bare → minecraft:magic_missile → retried as irons_spellbooks:
                 1, 1, 0.0, 16.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 200.0, 0.0, List.of(entry));
@@ -465,7 +466,7 @@ public final class IronsCastingTests {
         double maxMana = primeMana(helper, caster, 200.0);
 
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 16.0, 1.0, LoadoutEntry.Role.ATTACK,
                 0.0, null, null, 0, null); // cast_chance = 0
         SpellcasterLoadout loadout = new SpellcasterLoadout(
@@ -506,7 +507,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         double maxMana = primeMana(helper, caster, 300.0);
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.WITCH), 300.0, 0.0, List.of(entry));
@@ -543,7 +544,7 @@ public final class IronsCastingTests {
         caster.reassessWeaponGoal();
         double maxMana = primeMana(helper, caster, 400.0);
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.SKELETON), 400.0, 0.0, List.of(entry));
@@ -578,7 +579,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         double maxMana = primeMana(helper, caster, 300.0);
         LoadoutEntry heal = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "heal"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "heal"),
                 1, 1, 0.0, 0.0, 1.5, LoadoutEntry.Role.SUPPORT, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 300.0, 0.0, List.of(heal));
@@ -605,7 +606,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         double maxMana = primeMana(helper, caster, 300.0);
         LoadoutEntry heal = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "heal"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "heal"),
                 1, 1, 0.0, 0.0, 1.5, LoadoutEntry.Role.SUPPORT, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 300.0, 0.0, List.of(heal));
@@ -631,7 +632,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         double maxMana = primeMana(helper, caster, 300.0);
         LoadoutEntry attack = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 300.0, 0.0, List.of(attack));
@@ -661,7 +662,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         primeMana(helper, caster, 600.0);
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, cooldown, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.HUSK), 600.0, 0.0, List.of(entry));
@@ -709,8 +710,8 @@ public final class IronsCastingTests {
 
     /** Set both mana attributes (no regen) and fill mana; @return the max-mana value. */
     private static double primeMana(GameTestHelper helper, Mob caster, double max) {
-        AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA.get());
-        AttributeInstance regenAttr = caster.getAttribute(AttributeRegistry.MANA_REGEN.get());
+        AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA);
+        AttributeInstance regenAttr = caster.getAttribute(AttributeRegistry.MANA_REGEN);
         if (maxAttr == null || regenAttr == null) {
             helper.fail("caster is missing Iron's mana attributes");
             return 0.0;
@@ -744,7 +745,7 @@ public final class IronsCastingTests {
         Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 3));
         target.setNoAi(true); // a still dummy in range and line of sight
 
-        AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA.get());
+        AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA);
         double maxMana = maxAttr != null ? maxAttr.getValue() : 0.0;
 
         helper.succeedWhen(() -> {
@@ -773,6 +774,7 @@ public final class IronsCastingTests {
         helper.assertFalse(SchoolData.hasRolled(villager),
                 "a villager whose profession maps to no school must not be sticky-marked a non-caster — "
                         + "that permanently bars it even after the config gains that profession");
+        villager.discard();
         helper.succeed();
     }
 
@@ -786,7 +788,7 @@ public final class IronsCastingTests {
     public static void manualSchoolSurvivesReinjection(GameTestHelper helper) {
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
-        ResourceLocation fire = new ResourceLocation("irons_spellbooks", "fire");
+        ResourceLocation fire = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fire");
         if (!MagicNpcsConfig.allowedSchoolIds().contains(fire)) {
             helper.succeed(); // fire is not an allowed school in this config; nothing to assert
             return;
@@ -825,7 +827,7 @@ public final class IronsCastingTests {
         if (!RecruitsCompat.isLoaded()) {
             return null;
         }
-        return BuiltInRegistries.ENTITY_TYPE.getOptional(new ResourceLocation("recruits", "recruit")).orElse(null);
+        return BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("recruits", "recruit")).orElse(null);
     }
 
     // --- 0.6.2 regression tests (audit acceptance checklist) -------------------------------------
@@ -882,7 +884,7 @@ public final class IronsCastingTests {
         // Spend some mana and put a spell on cooldown, as a real cast would.
         MagicData data = MagicData.getPlayerMagicData(caster);
         data.setMana(40.0f);
-        ResourceLocation spellId = new ResourceLocation("irons_spellbooks", "magic_missile");
+        ResourceLocation spellId = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile");
         ManagedCasterState state = ManagedCasterState.of(caster);
         state.startCooldown(caster, spellId, 200);
 
@@ -978,7 +980,7 @@ public final class IronsCastingTests {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
         Wolf wolf = helper.spawn(EntityType.WOLF, new BlockPos(1, 2, 1));
         wolf.setPersistenceRequired();
-        wolf.setTame(true);
+        wolf.setTame(true, true);
         primeMana(helper, wolf, 200.0);
         NpcSpellAttackGoal goal = new NpcSpellAttackGoal(wolf, testLoadout(EntityType.WOLF, 200.0));
 
@@ -989,6 +991,7 @@ public final class IronsCastingTests {
         helper.assertTrue(goal.stateBlocker() != null,
                 "a sitting tamed wolf must not be allowed to cast");
         wolf.setOrderedToSit(false);
+        wolf.discard();
         helper.succeed();
     }
 
@@ -1006,7 +1009,7 @@ public final class IronsCastingTests {
         double maxMana = primeMana(helper, caster, 200.0);
 
         // recall is player-only: Iron's checkPreCastConditions refuses any non-ServerPlayer caster.
-        var recall = IronsBridge.getSpell(new ResourceLocation("irons_spellbooks", "recall"));
+        var recall = IronsBridge.getSpell(ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "recall"));
         if (recall == null) {
             helper.succeed(); // this Iron's build does not have it; nothing to assert
             return;
@@ -1023,7 +1026,7 @@ public final class IronsCastingTests {
     /** A minimal single-spell attack loadout, shared by the 0.6.2 regression tests. */
     private static SpellcasterLoadout testLoadout(EntityType<?> type, double maxMana) {
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 0.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         return new SpellcasterLoadout(EntityType.getKey(type), maxMana, 0.0, List.of(entry));
     }
@@ -1039,8 +1042,29 @@ public final class IronsCastingTests {
      */
     public static void casterKeepsItsDistance(GameTestHelper helper) {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
-        Mob caster = (Mob) helper.spawn(EntityType.SKELETON, new BlockPos(3, 2, 3));
+        net.minecraft.server.level.ServerLevel sl = helper.getLevel();
+        // Place caster at (8, 2, 8) and target at (8, 2, 7): clear of platform.nbt's 3x1x3 slab and
+        // 1.21.1's encaseStructure barrier walls ([-1..3]), so retreating (+Z) walks across open flat ground.
+        BlockPos casterRel = new BlockPos(8, 2, 8);
+        BlockPos targetRel = new BlockPos(8, 2, 7);
+        BlockPos casterAbs = helper.absolutePos(casterRel);
+        int baseCx = casterAbs.getX() >> 4;
+        int baseCz = casterAbs.getZ() >> 4;
+        java.util.List<net.minecraft.world.level.ChunkPos> forced = new ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                net.minecraft.world.level.ChunkPos cp = new net.minecraft.world.level.ChunkPos(baseCx + dx, baseCz + dz);
+                if (!sl.getForcedChunks().contains(cp.toLong())) {
+                    sl.setChunkForced(cp.x, cp.z, true);
+                    forced.add(cp);
+                }
+            }
+        }
+        Mob caster = (Mob) helper.spawn(EntityType.SKELETON, casterRel);
         caster.setPersistenceRequired();
+        // Helmet prevents daytime sunburn and RestrictSunGoal/FleeSunGoal from taking the MOVE lock on an open flat world.
+        caster.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD,
+                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_HELMET));
         primeMana(helper, caster, 400.0);
 
         SpellcasterLoadout loadout = standoffLoadout(EntityType.SKELETON);
@@ -1051,18 +1075,25 @@ public final class IronsCastingTests {
         helper.assertTrue(state.nativeAttackSuppressed(),
                 "test setup: native_attack=suppress should have taken over the skeleton's bow goal");
 
-        Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(3, 2, 4));
+        Zombie target = helper.spawn(EntityType.ZOMBIE, targetRel);
         target.setNoAi(true);
         double startDistance = caster.distanceTo(target);
         helper.assertTrue(startDistance < 4.0,
                 "test setup: the caster should start well inside its minimum range");
 
-        helper.succeedWhen(() -> {
-            caster.setTarget(target);
-            helper.assertTrue(caster.distanceTo(target) > startDistance + 1.5,
-                    "a pure caster with min_range 8 should back away from a target 1 block in front "
-                            + "of it, but it is still at " + caster.distanceTo(target));
-        });
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    caster.setTarget(target);
+                    helper.assertTrue(caster.distanceTo(target) > startDistance + 1.5,
+                            "a pure caster with min_range 8 should back away from a target 1 block in front "
+                                    + "of it, but it is still at " + caster.distanceTo(target));
+                })
+                .thenExecute(() -> {
+                    for (net.minecraft.world.level.ChunkPos cp : forced) {
+                        sl.setChunkForced(cp.x, cp.z, false);
+                    }
+                })
+                .thenSucceed();
     }
 
     /**
@@ -1103,6 +1134,9 @@ public final class IronsCastingTests {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
         Mob caster = (Mob) helper.spawn(EntityType.SKELETON, new BlockPos(3, 2, 3));
         caster.setPersistenceRequired();
+        // Helmet prevents daytime sunburn and RestrictSunGoal/FleeSunGoal from taking the MOVE lock on an open flat world.
+        caster.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD,
+                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_HELMET));
         primeMana(helper, caster, 400.0);
         SpellcasterLoadout loadout = standoffLoadout(EntityType.SKELETON);
         LoadoutManager.publishForTest(java.util.Map.of(EntityType.getKey(EntityType.SKELETON),
@@ -1127,10 +1161,10 @@ public final class IronsCastingTests {
     /** A minimal pure-caster loadout: native attack suppressed, and a real standoff band. */
     private static SpellcasterLoadout standoffLoadout(EntityType<?> type) {
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 8.0, 24.0, 0.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         return new SpellcasterLoadout(EntityType.getKey(type), null, 400.0, 0.0, List.of(entry),
-                null, null, 1, new ResourceLocation("magicnpcs", "gametest_standoff"), false, true,
+                null, null, 1, ResourceLocation.fromNamespaceAndPath("magicnpcs", "gametest_standoff"), false, true,
                 com.otectus.magicnpcs.core.loadout.LoadoutSourceTier.DATAPACK, null,
                 com.otectus.magicnpcs.core.loadout.NativeAttackPolicy.SUPPRESS, null);
     }
@@ -1138,9 +1172,9 @@ public final class IronsCastingTests {
     // --- 0.9.0: native cast-time override --------------------------------------------------------
 
     private static final ResourceLocation GRAVITY_FISSURE =
-            new ResourceLocation("irons_spellbooks", "gravity_fissure");
+            ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "gravity_fissure");
     private static final ResourceLocation FIREBALL =
-            new ResourceLocation("irons_spellbooks", "fireball");
+            ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fireball");
 
     /**
      * Pick {@code gravity_fissure} on Iron's 3.16.x (exact 15-tick LONG charge), falling back to
@@ -1380,9 +1414,9 @@ public final class IronsCastingTests {
 
     // --- 0.9.0: out-of-combat SUPPORT regression coverage (ADR 0005) ------------------------------
 
-    private static final ResourceLocation HEAL = new ResourceLocation("irons_spellbooks", "heal");
+    private static final ResourceLocation HEAL = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "heal");
     private static final ResourceLocation MAGIC_MISSILE =
-            new ResourceLocation("irons_spellbooks", "magic_missile");
+            ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile");
 
     /**
      * The spec scenario: a caster at 30% health with a SUPPORT heal and <b>no target</b> heals itself.
@@ -1425,7 +1459,6 @@ public final class IronsCastingTests {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
         boolean prev = MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.get();
         MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.set(false);
-        MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.save();
 
         Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
         caster.setPersistenceRequired();
@@ -1439,7 +1472,6 @@ public final class IronsCastingTests {
                 .thenExecuteFor(window, () -> caster.setTarget(null))
                 .thenExecute(() -> {
                     MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.set(prev); // restore before asserting
-                    MagicNpcsConfig.SUPPORT_OUT_OF_COMBAT.save();
                     log.close();
                     helper.assertTrue(log.started.isEmpty(),
                             "supportOutOfCombat=false must stop an idle caster casting at all, saw "
@@ -1565,7 +1597,7 @@ public final class IronsCastingTests {
     public static void capabilityOverrideEnablesUnsupportedIronsSpell(GameTestHelper helper) {
         // thunder_step, which this test used through 0.9.1, is not registered by Iron's 3.16.x at
         // all; flaming_barrage is the MULTI_TARGET spell that is.
-        ResourceLocation spellId = new ResourceLocation("irons_spellbooks", "flaming_barrage");
+        ResourceLocation spellId = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "flaming_barrage");
         AbstractSpell spell = IronsBridge.getSpell(spellId);
         helper.assertTrue(spell != null, "flaming_barrage must be registered for this test to mean anything");
         helper.assertTrue(!SpellCompat.castableByMob(spell),
@@ -1573,7 +1605,6 @@ public final class IronsCastingTests {
 
         List<? extends String> previous = List.copyOf(MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.get());
         MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.set(List.of(spellId + "=DIRECT"));
-        MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.save();
         MagicNpcsConfig.invalidateCaches();
         try {
             helper.assertTrue(SpellCompat.castableByMob(spell),
@@ -1583,13 +1614,12 @@ public final class IronsCastingTests {
                     "the override must be the layer the diagnostics report");
         } finally {
             MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.set(previous);
-            MagicNpcsConfig.SPELL_CAPABILITY_OVERRIDES.save();
             MagicNpcsConfig.invalidateCaches();
         }
         helper.succeed();
     }
 
-    private static final ResourceLocation ROOT = new ResourceLocation("irons_spellbooks", "root");
+    private static final ResourceLocation ROOT = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "root");
 
     /**
      * 0.9.0: Iron's target helpers ({@code Utils.preCastTargetHelper}) raycast along the caster's
@@ -1637,7 +1667,7 @@ public final class IronsCastingTests {
 
         CastLog(Mob caster) {
             this.caster = caster;
-            MinecraftForge.EVENT_BUS.register(this);
+            NeoForge.EVENT_BUS.register(this);
         }
 
         @SubscribeEvent
@@ -1658,7 +1688,7 @@ public final class IronsCastingTests {
         }
 
         void close() {
-            MinecraftForge.EVENT_BUS.unregister(this);
+            NeoForge.EVENT_BUS.unregister(this);
         }
     }
 
@@ -1685,7 +1715,7 @@ public final class IronsCastingTests {
         Zombie target = pinnedTarget(helper);
 
         ReentrantCaster reentrant = new ReentrantCaster(first, second, target);
-        MinecraftForge.EVENT_BUS.register(reentrant);
+        NeoForge.EVENT_BUS.register(reentrant);
         try {
             helper.assertTrue(DetachedCastDriver.cast(first, target, MAGIC_MISSILE, 1).started(),
                     "the first detached cast should have started");
@@ -1712,7 +1742,7 @@ public final class IronsCastingTests {
                 return;
             }
         } finally {
-            MinecraftForge.EVENT_BUS.unregister(reentrant);
+            NeoForge.EVENT_BUS.unregister(reentrant);
         }
         helper.succeed();
     }
@@ -1809,7 +1839,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         primeMana(helper, caster, 600.0);
         Zombie target = pinnedTarget(helper);
-        ResourceLocation bare = new ResourceLocation("minecraft", "magic_missile");
+        ResourceLocation bare = ResourceLocation.fromNamespaceAndPath("minecraft", "magic_missile");
 
         helper.assertTrue(IronsBridge.canonicalId(bare).equals(MAGIC_MISSILE),
                 "a bare id must canonicalise to the Iron's spell it resolves to, got "
@@ -1888,7 +1918,7 @@ public final class IronsCastingTests {
         caster.setPersistenceRequired();
         double maxMana = primeMana(helper, caster, 300.0);
         LoadoutEntry entry = new LoadoutEntry(
-                new ResourceLocation("irons_spellbooks", "magic_missile"),
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "magic_missile"),
                 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK, 1.0, null, null, 0, null);
         SpellcasterLoadout loadout = new SpellcasterLoadout(
                 EntityType.getKey(EntityType.SKELETON), 300.0, 0.0, List.of(entry));
@@ -2028,7 +2058,7 @@ public final class IronsCastingTests {
     public static void whyReportsStaleHeartbeatWhenGoalIsNeverEvaluated(GameTestHelper helper) {
         helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
         Mob stalled = helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 1));
-        Mob healthy = helper.spawn(EntityType.SKELETON, new BlockPos(1, 2, 3));
+        Mob healthy = helper.spawn(EntityType.SKELETON, new BlockPos(2, 2, 1));
         for (Mob mob : List.of(stalled, healthy)) {
             mob.setPersistenceRequired();
             mob.goalSelector.removeAllGoals(g -> true);
@@ -2054,6 +2084,969 @@ public final class IronsCastingTests {
     /** @return true if any line of {@code report} contains {@code needle}. */
     private static boolean reportContains(DiagnosticReport report, String needle) {
         return report.lines().stream().anyMatch(line -> line.text().contains(needle));
+    }
+
+    // --- 0.9.4 Phase A (F-01): Reported Death Tome loadout reproduction & population soak --------
+
+    private static SpellcasterLoadout buildReportedDeathTomeLoadout(ResourceLocation entityKey,
+                                                                    java.util.Map<String, Integer> expectedCooldowns) {
+        List<LoadoutEntry> entries = new ArrayList<>();
+        Object[][] spec = {
+                {"irons_spellbooks:magic_missile", 2, 80, 1, LoadoutEntry.Role.ATTACK},
+                {"iss_elden_ring:swift_glintstone_shard", 3, 140, 1, LoadoutEntry.Role.ATTACK},
+                {"aether_spellbooks:zephyr_blast", 3, 160, 1, LoadoutEntry.Role.ATTACK},
+                {"xzcnox_spell_extension:spectral_arrow", 22, 180, 9, LoadoutEntry.Role.ATTACK},
+                {"dnmmod:chromatic_orb", 3, 200, 1, LoadoutEntry.Role.ATTACK},
+                {"eclipse_arcana:void_bolt", 3, 200, 1, LoadoutEntry.Role.ATTACK},
+                {"gtbcs_geomancy_plus:dripstone_bolt", 3, 360, 1, LoadoutEntry.Role.ATTACK},
+                {"somakespells:water_spear", 3, 380, 1, LoadoutEntry.Role.ATTACK},
+                {"iss_magicfromtheeast:soul_catalyst", 2, 400, 1, LoadoutEntry.Role.ATTACK},
+                {"irons_spellbooks:heal", 8, 200, 1, LoadoutEntry.Role.SUPPORT}
+        };
+        for (Object[] row : spec) {
+            ResourceLocation id = ResourceLocation.tryParse((String) row[0]);
+            if (id == null) continue;
+            if (IronsBridge.getSpell(id) == null) {
+                if ("xzcnox_spell_extension:spectral_arrow".equals(row[0])) {
+                    ResourceLocation fallback = ResourceLocation.fromNamespaceAndPath("xzcnox_spell_extension", "arcane_barrage");
+                    if (IronsBridge.getSpell(fallback) != null) {
+                        id = fallback;
+                    } else {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+            }
+            int lvl = (Integer) row[1];
+            int cd = (Integer) row[2];
+            int weight = (Integer) row[3];
+            LoadoutEntry.Role role = (LoadoutEntry.Role) row[4];
+            double maxRange = role == LoadoutEntry.Role.ATTACK ? 40.0D : 0.0D;
+            entries.add(new LoadoutEntry(id, lvl, weight, 0.0D, maxRange, 1.5D, role,
+                    1.0D, cd, null, null, null));
+            expectedCooldowns.put(IronsBridge.canonicalId(id).toString(), cd);
+        }
+        return new SpellcasterLoadout(entityKey, 1500.0D, 500.0D, List.copyOf(entries));
+    }
+
+    public static void deathTomeReportedLoadoutBaseline(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        EntityType<?> tomeType = BuiltInRegistries.ENTITY_TYPE
+                .getOptional(ResourceLocation.fromNamespaceAndPath("twilightforest", "death_tome")).orElse(null);
+        if (tomeType == null) {
+            helper.fail("twilightforest:death_tome entity type not registered");
+            return;
+        }
+        List<? extends String> prevTrusted = new ArrayList<>(MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.get());
+        MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(List.of());
+        MagicNpcsConfig.invalidateCaches();
+
+        java.util.Map<String, Integer> expectedCds = new java.util.LinkedHashMap<>();
+        SpellcasterLoadout loadout = buildReportedDeathTomeLoadout(
+                ResourceLocation.fromNamespaceAndPath("twilightforest", "death_tome"), expectedCds);
+
+        net.minecraft.server.level.ServerLevel sl = helper.getLevel();
+        var created = tomeType.create(sl);
+        if (!(created instanceof Mob caster)) {
+            MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(prevTrusted);
+            MagicNpcsConfig.invalidateCaches();
+            helper.fail("twilightforest:death_tome did not instantiate a Mob");
+            return;
+        }
+        BlockPos baseAbs = helper.absolutePos(new BlockPos(1, 2, 1));
+        BlockPos casterPos = new BlockPos(baseAbs.getX(), 220, baseAbs.getZ());
+        BlockPos targetPos = new BlockPos(baseAbs.getX(), 220, baseAbs.getZ() + 17);
+        sl.getChunk(casterPos);
+        sl.getChunk(targetPos);
+        caster.setPos(casterPos.getX() + 0.5, casterPos.getY(), casterPos.getZ() + 0.5);
+        caster.setPersistenceRequired();
+        caster.setNoGravity(true);
+        caster.targetSelector.removeAllGoals(g -> true);
+        sl.addFreshEntity(caster);
+
+        AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA);
+        AttributeInstance regenAttr = caster.getAttribute(AttributeRegistry.MANA_REGEN);
+        if (maxAttr == null || regenAttr == null) {
+            MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(prevTrusted);
+            MagicNpcsConfig.invalidateCaches();
+            helper.fail("death_tome missing Iron's mana attributes");
+            return;
+        }
+        maxAttr.setBaseValue(1500.0D);
+        regenAttr.setBaseValue(500.0D);
+        IronsBridge.initMana(caster);
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
+
+        Zombie target = EntityType.ZOMBIE.create(sl);
+        if (target == null) {
+            MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(prevTrusted);
+            MagicNpcsConfig.invalidateCaches();
+            helper.fail("failed to create zombie target");
+            return;
+        }
+        target.setPos(targetPos.getX() + 0.5, targetPos.getY(), targetPos.getZ() + 0.5);
+        target.setNoAi(true);
+        target.setNoGravity(true);
+        target.setInvulnerable(true);
+        target.setPersistenceRequired();
+        sl.addFreshEntity(target);
+
+        com.otectus.magicnpcs.core.diag.CastTelemetry.reset();
+        com.otectus.magicnpcs.core.diag.CastTelemetry.setTraceEnabled(true);
+        net.minecraft.world.phys.AABB arena = new net.minecraft.world.phys.AABB(casterPos).inflate(48.0D);
+        int entitiesBefore = sl.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, arena).size();
+
+        helper.startSequence()
+                .thenExecuteFor(300, () -> {
+                    caster.setPos(casterPos.getX() + 0.5, casterPos.getY(), casterPos.getZ() + 0.5);
+                    caster.setDeltaMovement(0, 0, 0);
+                    caster.setTarget(target);
+                })
+                .thenExecute(() -> {
+                    com.otectus.magicnpcs.core.diag.CastTelemetry.CounterSnapshot snap =
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.snapshot();
+                    com.otectus.magicnpcs.core.diag.CastTelemetry.MsptStats mspt =
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.msptStats();
+                    com.otectus.magicnpcs.core.diag.CastTelemetry.CadenceStats agg =
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.casterCadence(caster.getUUID());
+                    java.util.Map<String, com.otectus.magicnpcs.core.diag.CastTelemetry.CadenceStats> perSpell =
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.perSpellCadence(caster.getUUID());
+                    int entitiesAfter = sl.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, arena).size();
+
+                    StringBuilder spellSummary = new StringBuilder();
+                    List<String> violations = new ArrayList<>();
+                    for (var e : perSpell.entrySet()) {
+                        if (spellSummary.length() > 0) spellSummary.append(", ");
+                        int reqCd = expectedCds.getOrDefault(e.getKey(), 20);
+                        spellSummary.append(e.getKey()).append('=')
+                                .append(e.getValue().casts())
+                                .append("(min=").append(e.getValue().minIntervalTicks()).append("t/req=").append(reqCd).append("t)");
+                        if (e.getValue().casts() >= 2 && e.getValue().minIntervalTicks() < reqCd) {
+                            violations.add(e.getKey() + " minInterval=" + e.getValue().minIntervalTicks()
+                                    + "t < required=" + reqCd + "t");
+                        }
+                    }
+
+                    com.otectus.magicnpcs.MagicNpcs.LOGGER.info(
+                            "[F01-SINGLE] spellsLoaded={} attempts={} accepted={} completed={} cancelled={} refused={} "
+                                    + "pulses={} exceptions={} aggCasts={} aggMin={}t aggMean={}t "
+                                    + "lofScans={} lofOverflow={} econSnaps={} econDirty={} tickGoalScans={} "
+                                    + "entityDelta={} mspt=[{}] perSpell=[{}] refuses={} cancels={}",
+                            loadout.spells().size(), snap.attempts(), snap.accepted(), snap.completed(),
+                            snap.cancelled(), snap.refused(), snap.channelPulses(), snap.spellExceptions(),
+                            agg.casts(), agg.minIntervalTicks(), String.format(java.util.Locale.ROOT, "%.1f", agg.meanIntervalTicks()),
+                            snap.lineOfFireScans(), snap.lineOfFireOverflows(), snap.economySnapshots(),
+                            snap.economyDirtyWrites(), snap.livingTickGoalScans(),
+                            entitiesAfter - entitiesBefore, mspt.format(), spellSummary,
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.refuseCountsByReason(),
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.cancelCountsByReason());
+
+                    com.otectus.magicnpcs.core.diag.CastTelemetry.setTraceEnabled(false);
+                    MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(prevTrusted);
+                    MagicNpcsConfig.invalidateCaches();
+                    caster.discard();
+                    target.discard();
+
+                    helper.assertTrue(agg.casts() >= 2,
+                            "Death Tome should cast multiple spells in 300 ticks, got " + agg.casts());
+                    helper.assertTrue(violations.isEmpty(),
+                            "Per-spell cooldown violation(s) detected: " + violations);
+                })
+                .thenSucceed();
+    }
+
+    public static void deathTomePopulationSoak(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        EntityType<?> tomeType = BuiltInRegistries.ENTITY_TYPE
+                .getOptional(ResourceLocation.fromNamespaceAndPath("twilightforest", "death_tome")).orElse(null);
+        if (tomeType == null) {
+            helper.fail("twilightforest:death_tome entity type not registered");
+            return;
+        }
+        List<? extends String> prevTrusted = new ArrayList<>(MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.get());
+        MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(List.of());
+        MagicNpcsConfig.invalidateCaches();
+
+        java.util.Map<String, Integer> expectedCds = new java.util.LinkedHashMap<>();
+        SpellcasterLoadout loadout = buildReportedDeathTomeLoadout(
+                ResourceLocation.fromNamespaceAndPath("twilightforest", "death_tome"), expectedCds);
+
+        net.minecraft.server.level.ServerLevel sl = helper.getLevel();
+        List<Mob> casters = new ArrayList<>(20);
+        List<BlockPos> anchors = new ArrayList<>(20);
+        List<Zombie> targets = new ArrayList<>(4);
+        BlockPos baseAbs = helper.absolutePos(new BlockPos(1, 2, 1));
+        for (int t = 0; t < 4; t++) {
+            BlockPos tPos = new BlockPos(baseAbs.getX() + (t * 3 - 4), 220, baseAbs.getZ() + 26);
+            sl.getChunk(tPos);
+            Zombie target = EntityType.ZOMBIE.create(sl);
+            if (target == null) continue;
+            target.setPos(tPos.getX() + 0.5, tPos.getY(), tPos.getZ() + 0.5);
+            target.setNoAi(true);
+            target.setNoGravity(true);
+            target.setInvulnerable(true);
+            target.setPersistenceRequired();
+            sl.addFreshEntity(target);
+            targets.add(target);
+        }
+        for (int i = 0; i < 20; i++) {
+            var created = tomeType.create(sl);
+            if (!(created instanceof Mob caster)) continue;
+            BlockPos anchor = new BlockPos(baseAbs.getX() + ((i % 5) * 2 - 4), 220 + (i / 10) * 2, baseAbs.getZ() + ((i / 5) % 2) * 2);
+            sl.getChunk(anchor);
+            caster.setPos(anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5);
+            caster.setPersistenceRequired();
+            caster.setNoGravity(true);
+            caster.targetSelector.removeAllGoals(g -> true);
+            sl.addFreshEntity(caster);
+            AttributeInstance maxAttr = caster.getAttribute(AttributeRegistry.MAX_MANA);
+            AttributeInstance regenAttr = caster.getAttribute(AttributeRegistry.MANA_REGEN);
+            if (maxAttr != null && regenAttr != null) {
+                maxAttr.setBaseValue(1500.0D);
+                regenAttr.setBaseValue(500.0D);
+                IronsBridge.initMana(caster);
+            }
+            installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
+            casters.add(caster);
+            anchors.add(anchor);
+        }
+
+        com.otectus.magicnpcs.core.diag.CastTelemetry.reset();
+        com.otectus.magicnpcs.core.diag.CastTelemetry.setTraceEnabled(true);
+        BlockPos center = new BlockPos(baseAbs.getX(), 220, baseAbs.getZ() + 13);
+        net.minecraft.world.phys.AABB arena = new net.minecraft.world.phys.AABB(center).inflate(48.0D);
+        int entitiesBefore = sl.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, arena).size();
+        int[] peakSessions = {0};
+
+        helper.startSequence()
+                .thenExecuteFor(200, () -> {
+                    for (int i = 0; i < casters.size(); i++) {
+                        Mob c = casters.get(i);
+                        BlockPos a = anchors.get(i);
+                        c.setPos(a.getX() + 0.5, a.getY(), a.getZ() + 0.5);
+                        c.setDeltaMovement(0, 0, 0);
+                        c.setTarget(targets.get(i % targets.size()));
+                    }
+                    peakSessions[0] = Math.max(peakSessions[0],
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.snapshot().activeSessions());
+                })
+                .thenExecute(() -> {
+                    com.otectus.magicnpcs.core.diag.CastTelemetry.CounterSnapshot snap =
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.snapshot();
+                    com.otectus.magicnpcs.core.diag.CastTelemetry.MsptStats mspt =
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.msptStats();
+                    int entitiesAfter = sl.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, arena).size();
+
+                    List<String> violations = new ArrayList<>();
+                    int soakCasterCasts = 0;
+                    for (Mob c : casters) {
+                        soakCasterCasts += com.otectus.magicnpcs.core.diag.CastTelemetry.casterCadence(c.getUUID()).casts();
+                        for (var e : com.otectus.magicnpcs.core.diag.CastTelemetry.perSpellCadence(c.getUUID()).entrySet()) {
+                            int reqCd = expectedCds.getOrDefault(e.getKey(), 20);
+                            if (e.getValue().casts() >= 2 && e.getValue().minIntervalTicks() < reqCd) {
+                                violations.add(e.getKey() + "=" + e.getValue().minIntervalTicks() + "t<" + reqCd + "t");
+                            }
+                        }
+                    }
+
+                    com.otectus.magicnpcs.MagicNpcs.LOGGER.info(
+                            "[F01-SOAK-20] casters={} soakCasts={} spellsLoaded={} attempts={} accepted={} completed={} cancelled={} "
+                                    + "refused={} pulses={} exceptions={} peakSessions={} lofScans={} lofOverflow={} "
+                                    + "econSnaps={} econDirty={} tickGoalScans={} entityDelta={} mspt=[{}] "
+                                    + "refuses={} cancels={}",
+                            casters.size(), soakCasterCasts, loadout.spells().size(), snap.attempts(), snap.accepted(),
+                            snap.completed(), snap.cancelled(), snap.refused(), snap.channelPulses(),
+                            snap.spellExceptions(), peakSessions[0], snap.lineOfFireScans(),
+                            snap.lineOfFireOverflows(), snap.economySnapshots(), snap.economyDirtyWrites(),
+                            snap.livingTickGoalScans(), entitiesAfter - entitiesBefore, mspt.format(),
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.refuseCountsByReason(),
+                            com.otectus.magicnpcs.core.diag.CastTelemetry.cancelCountsByReason());
+
+                    com.otectus.magicnpcs.core.diag.CastTelemetry.setTraceEnabled(false);
+                    MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(prevTrusted);
+                    MagicNpcsConfig.invalidateCaches();
+                    for (Mob c : casters) c.discard();
+                    for (Zombie z : targets) z.discard();
+
+                    helper.assertTrue(snap.accepted() >= 20,
+                            "20 Death Tomes should cast at least 20 spells in 200 ticks, got " + snap.accepted());
+                    helper.assertTrue(violations.isEmpty(),
+                            "Per-spell cooldown violations in 20-caster soak: " + violations);
+                })
+                .thenSucceed();
+    }
+
+    public static void sharedRecoveryFloorSpacesDistinctSpells(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        caster.setPersistenceRequired();
+        primeMana(helper, caster, 600.0);
+
+        LoadoutEntry missile = new LoadoutEntry(
+                MAGIC_MISSILE, 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 200, null, 0, null);
+        LoadoutEntry firebolt = new LoadoutEntry(
+                ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "firebolt"),
+                1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 200, null, 0, null);
+        SpellcasterLoadout loadout = new SpellcasterLoadout(
+                EntityType.getKey(EntityType.HUSK), 600.0, 0.0, List.of(missile, firebolt))
+                .withGlobalCastCooldown(60);
+
+        caster.goalSelector.removeAllGoals(g -> true);
+        caster.targetSelector.removeAllGoals(g -> true);
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
+
+        Zombie target = pinnedTarget(helper);
+        long[] acceptTicks = {-1L, -1L};
+        float[] lastMana = {MagicData.getPlayerMagicData(caster).getMana()};
+        boolean[] detachedRefused = {false};
+
+        helper.startSequence()
+                .thenExecuteFor(160, () -> {
+                    caster.setTarget(target);
+                    float mana = MagicData.getPlayerMagicData(caster).getMana();
+                    if (mana < lastMana[0] - 0.5f) {
+                        long now = ManagedCasterState.gameTime(caster);
+                        lastMana[0] = mana;
+                        if (acceptTicks[0] < 0L) {
+                            acceptTicks[0] = now;
+                            float beforeDetached = MagicData.getPlayerMagicData(caster).getMana();
+                            DetachedCastDriver.Result det = DetachedCastDriver.cast(
+                                    caster, target, ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "icicle"), 1);
+                            helper.assertFalse(det.started(),
+                                    "detached cast of a different spell must respect shared recovery floor");
+                            helper.assertTrue(det.refusal() == DetachedCastDriver.Refusal.ON_COOLDOWN,
+                                    "expected ON_COOLDOWN during shared recovery, got " + det.refusal());
+                            helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() == beforeDetached,
+                                    "refused cast during shared recovery must spend zero mana");
+                            detachedRefused[0] = true;
+                        } else if (acceptTicks[1] < 0L) {
+                            acceptTicks[1] = now;
+                        }
+                    }
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(detachedRefused[0], "expected detached cast check after first AI cast");
+                    helper.assertTrue(acceptTicks[1] > 0L,
+                            "expected both distinct spells to cast within 160 ticks");
+                    long delta = acceptTicks[1] - acceptTicks[0];
+                    helper.assertTrue(delta >= 60L,
+                            "shared recovery floor was 60 ticks, but second distinct spell fired after " + delta + "t");
+                })
+                .thenSucceed();
+    }
+
+    public static void spellErrorBackoffIsolatesOneSpellWithoutBlockingOthers(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        caster.setPersistenceRequired();
+        double maxMana = primeMana(helper, caster, 400.0);
+
+        ResourceLocation firebolt = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "firebolt");
+        LoadoutEntry bad = new LoadoutEntry(
+                MAGIC_MISSILE, 1, 100, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 20, null, 0, null);
+        LoadoutEntry good = new LoadoutEntry(
+                firebolt, 1, 1, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 20, null, 0, null);
+        SpellcasterLoadout loadout = new SpellcasterLoadout(
+                EntityType.getKey(EntityType.HUSK), 400.0, 0.0, List.of(bad, good));
+
+        caster.goalSelector.removeAllGoals(g -> true);
+        caster.targetSelector.removeAllGoals(g -> true);
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
+
+        long now = ManagedCasterState.gameTime(caster);
+        ManagedCasterState.of(caster).recordSpellError(MAGIC_MISSILE, now);
+
+        Zombie target = pinnedTarget(helper);
+        caster.setTarget(target);
+
+        helper.assertTrue(reportContains(CasterDiagnostics.describe(caster), "[SPELL_ERROR_BACKOFF]"),
+                "why must report [SPELL_ERROR_BACKOFF] for an isolated failing spell");
+        DetachedCastDriver.Result refused = DetachedCastDriver.cast(caster, target, MAGIC_MISSILE, 1);
+        helper.assertFalse(refused.started(), "isolated spell must be refused while backed off");
+        helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() >= maxMana - 0.5,
+                "refused isolated spell must spend zero mana");
+
+        helper.succeedWhen(() -> {
+            caster.setTarget(target);
+            helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() < maxMana - 0.5,
+                    "other healthy spells must still cast while one spell is isolated on error backoff");
+            helper.assertTrue(ManagedCasterState.of(caster).cooldownRemaining(firebolt, caster) > 0L,
+                    "firebolt should have been the spell cast");
+        });
+    }
+
+    public static void durableEconomySurvivesUnloadAndReload(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        caster.setPersistenceRequired();
+        double maxMana = primeMana(helper, caster, 300.0);
+        IronsBridge.initOrRehydrateMana(caster, maxMana);
+
+        Zombie target = pinnedTarget(helper);
+        DetachedCastDriver.Result cast = DetachedCastDriver.cast(caster, target, MAGIC_MISSILE, 1);
+        helper.assertTrue(cast.started(), "initial cast should start: " + cast.detail());
+        DetachedCastDriver.tickAll();
+        ManagedCasterState.of(caster).startSharedRecovery(caster, 120L);
+        float manaAfterCast = MagicData.getPlayerMagicData(caster).getMana();
+        helper.assertTrue(manaAfterCast < maxMana - 0.5, "initial cast must spend mana");
+
+        IronsBridge.snapshotEconomy(caster);
+        ManagedCasterState.forget(caster);
+        MagicData.getPlayerMagicData(caster).setMana((float) maxMana);
+
+        ManagedCasterState restored = ManagedCasterState.of(caster);
+        restored.hydrateFromEconomy(caster);
+        IronsBridge.initOrRehydrateMana(caster, maxMana);
+
+        helper.assertTrue(Math.abs(MagicData.getPlayerMagicData(caster).getMana() - manaAfterCast) < 0.5f,
+                "rejoin must restore saved mana (" + manaAfterCast + "), not refill to max, got "
+                        + MagicData.getPlayerMagicData(caster).getMana());
+        helper.assertTrue(restored.cooldownRemaining(MAGIC_MISSILE, caster) > 0L,
+                "per-spell cooldown must survive unload/reload via FieldRecords");
+        helper.assertTrue(restored.sharedRecoveryRemaining(caster) > 0L,
+                "shared recovery floor must survive unload/reload via FieldRecords");
+        helper.succeed();
+    }
+
+    // --- 0.9.4 Phase B (F-02): Phased offensive encounters & strict support boundary ------------
+
+    public static void phasedBossTransitionsWithoutResettingCooldownsOrMana(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        caster.setPersistenceRequired();
+        double maxMana = primeMana(helper, caster, 600.0);
+
+        ResourceLocation phase1LongSpell = longCastTestSpell();
+        ResourceLocation phase2Spell = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "firebolt");
+        ResourceLocation badSupportSpell = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "icicle");
+
+        com.otectus.magicnpcs.core.loadout.LoadoutPhase phaseOne = new com.otectus.magicnpcs.core.loadout.LoadoutPhase(
+                "phase_one", 1,
+                new CastCondition(null, 0.5, null, null, null, null, null, null),
+                false, 0.0, null, null);
+        com.otectus.magicnpcs.core.loadout.LoadoutPhase enraged = new com.otectus.magicnpcs.core.loadout.LoadoutPhase(
+                "enraged", 10,
+                new CastCondition(0.5, null, null, null, null, null, null, null),
+                true, 0.1, 0.8, null);
+
+        LoadoutEntry p1Entry = new LoadoutEntry(
+                phase1LongSpell, 1, 5, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 200, null, 10, null, 0, null,
+                false, List.of(), LoadoutEntry.HandRequirement.EITHER).withPhase("phase_one");
+        LoadoutEntry p2Entry = new LoadoutEntry(
+                phase2Spell, 1, 5, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 120, null, null, null, 0, null,
+                false, List.of(), LoadoutEntry.HandRequirement.EITHER).withPhase("enraged");
+        LoadoutEntry badSupport = new LoadoutEntry(
+                badSupportSpell, 1, 10, 0.0, 24.0, 1.0, LoadoutEntry.Role.SUPPORT,
+                1.0, 20, null, null, null, 0, null,
+                false, List.of(), LoadoutEntry.HandRequirement.EITHER);
+
+        SpellcasterLoadout loadout = new SpellcasterLoadout(
+                EntityType.getKey(EntityType.HUSK), maxMana, 0.0, List.of(p1Entry, p2Entry, badSupport))
+                .withPhases(List.of(phaseOne, enraged));
+
+        caster.goalSelector.removeAllGoals(g -> true);
+        caster.targetSelector.removeAllGoals(g -> true);
+        NpcSpellAttackGoal goal = new NpcSpellAttackGoal(caster, loadout);
+        installForTest(caster, 2, goal);
+
+        Zombie target = pinnedTarget(helper);
+        CastLog log = new CastLog(caster);
+        boolean[] damagedMidChannel = {false};
+        float[] manaBeforePhase2 = {-1.0F};
+        boolean[] healedAfterPhase2 = {false};
+
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    caster.setTarget(target);
+                    MobCastSession s = goal.session();
+                    if (s != null && s.isRunning() && !damagedMidChannel[0]) {
+                        helper.assertTrue(goal.activePhase() != null && "phase_one".equals(goal.activePhase().id()),
+                                "expected phase_one active during opener channel");
+                        var diag = CasterDiagnostics.describe(caster);
+                        helper.assertTrue(reportContains(diag, "encounter phase: phase_one"),
+                                "why must name active phase_one");
+                        helper.assertTrue(reportContains(diag, "[PHASE_INACTIVE]"),
+                                "why must flag phase-2 spell as [PHASE_INACTIVE] during phase 1");
+                        helper.assertTrue(reportContains(diag, "[INVALID_SUPPORT_ROLE]"),
+                                "why must diagnose skipped legacy offensive role=support as [INVALID_SUPPORT_ROLE]");
+                        caster.setHealth(caster.getMaxHealth() * 0.40F);
+                        damagedMidChannel[0] = true;
+                    }
+                    helper.assertTrue(log.completed.contains(phase1LongSpell),
+                            "mid-channel HP drop must allow active phase-1 cast to complete cleanly");
+                })
+                .thenExecute(() -> {
+                    manaBeforePhase2[0] = MagicData.getPlayerMagicData(caster).getMana();
+                    helper.assertTrue(ManagedCasterState.of(caster).cooldownRemaining(phase1LongSpell, caster) > 100L,
+                            "phase-1 spell must carry its remaining cooldown into phase 2");
+                })
+                .thenWaitUntil(() -> {
+                    caster.setTarget(target);
+                    helper.assertTrue(log.completed.contains(phase2Spell),
+                            "waiting for phase-2 firebolt cast below 50% HP");
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(goal.activePhase() != null && "enraged".equals(goal.activePhase().id()),
+                            "expected enraged phase active after phase-2 cast");
+                    helper.assertTrue(ManagedCasterState.of(caster).cooldownRemaining(phase1LongSpell, caster) > 0L,
+                            "entering phase 2 must NEVER reset phase-1 spell cooldowns");
+                    helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() < manaBeforePhase2[0],
+                            "entering phase 2 must NEVER reset/refill mana");
+                    helper.assertFalse(log.started.contains(badSupportSpell),
+                            "invalid offensive role=support entry must never be cast or retargeted");
+                    caster.setHealth(caster.getMaxHealth() * 0.75F);
+                    healedAfterPhase2[0] = true;
+                })
+                .thenExecuteFor(20, () -> caster.setTarget(target))
+                .thenExecute(() -> {
+                    log.close();
+                    helper.assertTrue(healedAfterPhase2[0], "expected heal step");
+                    helper.assertTrue(goal.activePhase() != null && "enraged".equals(goal.activePhase().id()),
+                            "once=true enraged phase must stay latched after healing to 75% HP in combat");
+                })
+                .thenSucceed();
+    }
+
+    public static void hpGatedAttackRequiresHostileTarget(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        caster.setPersistenceRequired();
+        double maxMana = primeMana(helper, caster, 300.0);
+
+        CastCondition halfHp = new CastCondition(0.5, null, null, null, null, null);
+        LoadoutEntry gated = new LoadoutEntry(
+                MAGIC_MISSILE, 1, 5, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 120, null, 0, halfHp);
+        installCastTimeGoal(caster, maxMana, gated);
+        Zombie target = pinnedTarget(helper);
+        CastLog log = new CastLog(caster);
+
+        caster.setHealth(caster.getMaxHealth() * 0.40F);
+
+        helper.startSequence()
+                .thenExecuteFor(30, () -> caster.setTarget(null))
+                .thenExecute(() -> {
+                    helper.assertTrue(log.started.isEmpty(),
+                            "HP-gated ATTACK spell must never cast without a hostile target");
+                    helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() >= maxMana - 0.5,
+                            "no mana may be spent while targetless");
+                    caster.setHealth(caster.getMaxHealth());
+                })
+                .thenExecuteFor(30, () -> caster.setTarget(target))
+                .thenExecute(() -> {
+                    helper.assertTrue(log.started.isEmpty(),
+                            "self_hp_below=0.5 attack must not cast at full health");
+                    caster.setHealth(caster.getMaxHealth() * 0.40F);
+                })
+                .thenWaitUntil(() -> {
+                    caster.setTarget(target);
+                    helper.assertTrue(log.completed.contains(MAGIC_MISSILE),
+                            "waiting for HP-gated attack spell below 50% HP with hostile target");
+                })
+                .thenExecute(log::close)
+                .thenSucceed();
+    }
+
+    // --- 0.9.4 Phase C (F-03): Verified add-on manifests, overrides, filters, and reload --------
+
+    public static void verifiedAddonSpellsWorkOutOfBoxAndRespectOverridesAndReload(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        ResourceLocation shardId = ResourceLocation.fromNamespaceAndPath("iss_elden_ring", "swift_glintstone_shard");
+        ResourceLocation playerOnlyId = ResourceLocation.fromNamespaceAndPath("aether_spellbooks", "cloud_sentinels");
+        AbstractSpell shard = IronsBridge.getSpell(shardId);
+        AbstractSpell cloud = IronsBridge.getSpell(playerOnlyId);
+        helper.assertTrue(shard != null, "iss_elden_ring:swift_glintstone_shard must be registered");
+        helper.assertTrue(cloud != null, "aether_spellbooks:cloud_sentinels must be registered");
+
+        List<? extends String> prevTrusted = new ArrayList<>(MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.get());
+        List<? extends String> prevBlacklist = new ArrayList<>(MagicNpcsConfig.SPELL_BLACKLIST.get());
+        boolean prevUnverified = MagicNpcsConfig.ALLOW_UNVERIFIED_SPELLS.get();
+        var prevManifests = com.otectus.magicnpcs.core.spell.SpellManifestStore.snapshot();
+
+        MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(List.of());
+        MagicNpcsConfig.SPELL_BLACKLIST.set(List.of());
+        MagicNpcsConfig.ALLOW_UNVERIFIED_SPELLS.set(false);
+        MagicNpcsConfig.invalidateCaches();
+
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        caster.setPersistenceRequired();
+        double maxMana = primeMana(helper, caster, 400.0);
+        Zombie target = pinnedTarget(helper);
+
+        try {
+            var vShard = SpellCompat.verdictOf(shard);
+            helper.assertTrue(vShard.provenance() == com.otectus.magicnpcs.core.spell.SpellSupportResolver.Provenance.VERIFIED
+                            && vShard.capability().supported(),
+                    "swift_glintstone_shard must be VERIFIED supported out of the box, got " + vShard);
+            DetachedCastDriver.Result ok = DetachedCastDriver.cast(caster, target, shardId, 1);
+            helper.assertTrue(ok.started(), "verified add-on spell should cast out of the box: " + ok.detail());
+            DetachedCastDriver.tickAll();
+            float manaAfterShard = MagicData.getPlayerMagicData(caster).getMana();
+            helper.assertTrue(manaAfterShard < maxMana - 0.5, "verified add-on cast must spend mana");
+
+            MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(List.of("aether_spellbooks"));
+            MagicNpcsConfig.invalidateCaches();
+            var vCloud = SpellCompat.verdictOf(cloud);
+            helper.assertTrue(vCloud.capability() == com.otectus.magicnpcs.core.spell.SpellCapability.PLAYER_ONLY,
+                    "cloud_sentinels must remain PLAYER_ONLY even under trustedNamespaces, got " + vCloud);
+            DetachedCastDriver.Result refusedPlayerOnly = DetachedCastDriver.cast(caster, target, playerOnlyId, 1);
+            helper.assertFalse(refusedPlayerOnly.started(), "PLAYER_ONLY add-on spell must be refused");
+            helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() == manaAfterShard,
+                    "refused PLAYER_ONLY spell must cost zero mana");
+
+            MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(List.of());
+            MagicNpcsConfig.invalidateCaches();
+            java.util.Map<ResourceLocation, com.otectus.magicnpcs.core.spell.SpellSupportResolver.ManifestEntry> overrideMap =
+                    new java.util.LinkedHashMap<>(prevManifests);
+            overrideMap.put(shardId, new com.otectus.magicnpcs.core.spell.SpellSupportResolver.ManifestEntry(
+                    com.otectus.magicnpcs.core.spell.SpellCapability.PLAYER_ONLY,
+                    ResourceLocation.fromNamespaceAndPath("test_datapack", "override"), "test"));
+            com.otectus.magicnpcs.core.spell.SpellManifestStore.replace(overrideMap);
+            helper.assertTrue(SpellCompat.provenanceOf(shard)
+                            == com.otectus.magicnpcs.core.spell.SpellSupportResolver.Provenance.MANIFEST
+                            && !SpellCompat.castableByMob(shard),
+                    "datapack manifest must override built-in add-on table");
+            com.otectus.magicnpcs.core.spell.SpellManifestStore.replace(prevManifests);
+            helper.assertTrue(SpellCompat.provenanceOf(shard)
+                            == com.otectus.magicnpcs.core.spell.SpellSupportResolver.Provenance.VERIFIED
+                            && SpellCompat.castableByMob(shard),
+                    "removing datapack override must restore built-in add-on verification");
+
+            MagicNpcsConfig.SPELL_BLACKLIST.set(List.of("iss_elden_ring:*"));
+            MagicNpcsConfig.invalidateCaches();
+            helper.assertFalse(IronsBridge.isAllowedSpell(shard),
+                    "wildcard spellBlacklist must block even a VERIFIED add-on spell");
+        } finally {
+            com.otectus.magicnpcs.core.spell.SpellManifestStore.replace(prevManifests);
+            MagicNpcsConfig.SPELL_TRUSTED_NAMESPACES.set(prevTrusted);
+            MagicNpcsConfig.SPELL_BLACKLIST.set(prevBlacklist);
+            MagicNpcsConfig.ALLOW_UNVERIFIED_SPELLS.set(prevUnverified);
+            MagicNpcsConfig.invalidateCaches();
+        }
+        helper.succeed();
+    }
+
+    // --- 1.0.0 Pre-release Audit Regressions -----------------------------------------------------
+
+    public static void easyNpcAdapterAndCustomCastActionVerified(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        ResourceLocation easyHumanoidId = ResourceLocation.fromNamespaceAndPath("easy_npc", "humanoid");
+        EntityType<?> easyType = BuiltInRegistries.ENTITY_TYPE.getOptional(easyHumanoidId).orElse(null);
+        if (easyType == null) {
+            com.otectus.magicnpcs.gametest.PositiveProfile.missingHostCapability(
+                    helper, "easyNpcAdapterAndCustomCastActionVerified",
+                    "easy_npc is loaded, but easy_npc:humanoid entity type is not registered");
+            return;
+        }
+        var bs = com.otectus.magicnpcs.compat.BridgeStatus.get("easy_npc");
+        helper.assertTrue(bs != null, "BridgeStatus must register an entry for easy_npc");
+
+        var created = easyType.create(helper.getLevel());
+        if (!(created instanceof Mob npc)
+                || !com.otectus.magicnpcs.compat.easynpc.EasyNpcTestSupport.isEasyNpc(npc)) {
+            helper.fail("easy_npc:humanoid did not create an EasyNPC Mob: " + created);
+            return;
+        }
+        BlockPos abs = helper.absolutePos(new BlockPos(1, 2, 1));
+        npc.setPos(abs.getX() + 0.5, abs.getY(), abs.getZ() + 0.5);
+        npc.setPersistenceRequired();
+        helper.getLevel().addFreshEntity(npc);
+
+        var adapter = com.otectus.magicnpcs.core.adapter.NpcAdapters.resolve(npc);
+        helper.assertTrue(java.util.Optional.of(ResourceLocation.fromNamespaceAndPath("easy_npc", "npc"))
+                        .equals(adapter.frameworkId()),
+                "EasyNpcAdapter must expose frameworkId easy_npc:npc, got " + adapter.frameworkId());
+
+        boolean prevEnabled = MagicNpcsConfig.EASYNPC_INTEGRATION_ENABLED.get();
+        Zombie target = pinnedTarget(helper);
+        try {
+            MagicNpcsConfig.EASYNPC_INTEGRATION_ENABLED.set(true);
+            com.otectus.magicnpcs.compat.easynpc.EasyNpcIntegration.refreshStatus();
+            helper.assertTrue(com.otectus.magicnpcs.compat.BridgeStatus.get("easy_npc").isOperational(),
+                    "BridgeStatus(easy_npc) must report operational when easynpc.enabled=true");
+
+            double maxMana = primeMana(helper, npc, 300.0);
+            npc.setTarget(target);
+            com.otectus.magicnpcs.compat.easynpc.EasyNpcTestSupport.executeCustomCast(
+                    npc, List.of("irons_spellbooks:magic_missile", "1", "target"));
+            DetachedCastDriver.tickAll();
+            helper.assertTrue(MagicData.getPlayerMagicData(npc).getMana() < maxMana - 0.5,
+                    "EasyNpcCastAction (magicnpcs:cast) must start a cast and spend mana");
+        } finally {
+            MagicNpcsConfig.EASYNPC_INTEGRATION_ENABLED.set(prevEnabled);
+            com.otectus.magicnpcs.compat.easynpc.EasyNpcIntegration.refreshStatus();
+            npc.discard();
+            target.discard();
+        }
+        helper.succeed();
+    }
+
+    public static void reconciledPhasedLoadoutPreservesPhasesAndGlobalCooldown(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        var prevCatalog = new java.util.LinkedHashMap<>(LoadoutManager.snapshot());
+
+        ResourceLocation p1Spell = MAGIC_MISSILE;
+        ResourceLocation p2Spell = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "firebolt");
+
+        com.otectus.magicnpcs.core.loadout.LoadoutPhase phaseOne =
+                new com.otectus.magicnpcs.core.loadout.LoadoutPhase(
+                        "phase_one", 1,
+                        new CastCondition(null, 0.5, null, null, null, null, null, null),
+                        false, 0.0, null, null);
+        com.otectus.magicnpcs.core.loadout.LoadoutPhase enraged =
+                new com.otectus.magicnpcs.core.loadout.LoadoutPhase(
+                        "enraged", 10,
+                        new CastCondition(0.5, null, null, null, null, null, null, null),
+                        true, 0.1, 0.5, 25);
+
+        LoadoutEntry e1 = new LoadoutEntry(
+                p1Spell, 1, 5, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 120, null, null, null, 0, null,
+                false, List.of(), LoadoutEntry.HandRequirement.EITHER).withPhase("phase_one");
+        LoadoutEntry e2 = new LoadoutEntry(
+                p2Spell, 1, 5, 0.0, 24.0, 1.0, LoadoutEntry.Role.ATTACK,
+                1.0, 100, null, null, null, 0, null,
+                false, List.of(), LoadoutEntry.HandRequirement.EITHER).withPhase("enraged");
+
+        SpellcasterLoadout raw = new SpellcasterLoadout(
+                EntityType.getKey(EntityType.HUSK), 500.0, 0.0, List.of(e1, e2))
+                .withGlobalCastCooldown(50)
+                .withPhases(List.of(phaseOne, enraged));
+
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        caster.setPersistenceRequired();
+        LoadoutManager.publishForTest(java.util.Map.of(EntityType.getKey(EntityType.HUSK), List.of(raw)));
+        CasterReconciler.reconcile(caster, ReconcileReason.TEST);
+        ManagedCasterState.of(caster).holdForTest();
+        LoadoutManager.publishForTest(java.util.Map.of(EntityType.getKey(EntityType.HUSK), List.of(raw)));
+
+        NpcSpellAttackGoal goal = CasterReconciler.findSpellGoal(caster);
+        if (goal == null) {
+            LoadoutManager.publishForTest(prevCatalog);
+            helper.fail("expected CasterReconciler.reconcile to install NpcSpellAttackGoal");
+            return;
+        }
+        if (goal.loadout().phases().size() != 2
+                || !Integer.valueOf(50).equals(goal.loadout().globalCastCooldownTicks())) {
+            LoadoutManager.publishForTest(prevCatalog);
+            helper.fail("reconcile stripped phases or globalCastCooldownTicks: phases="
+                    + goal.loadout().phases().size() + " gcd=" + goal.loadout().globalCastCooldownTicks());
+            return;
+        }
+        var diagAfterReconcile = CasterDiagnostics.describe(caster);
+        if (reportContains(diagAfterReconcile, "[DESIRED_INSTALLED_MISMATCH]")) {
+            LoadoutManager.publishForTest(prevCatalog);
+            helper.fail("freshly reconciled phased caster must not report [DESIRED_INSTALLED_MISMATCH]");
+            return;
+        }
+
+        LoadoutManager.publishForTest(prevCatalog);
+        caster.goalSelector.removeAllGoals(g -> g != goal);
+        caster.targetSelector.removeAllGoals(g -> true);
+        primeMana(helper, caster, 500.0);
+
+        Zombie target = pinnedTarget(helper);
+        CastLog log = new CastLog(caster);
+
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    caster.setTarget(target);
+                    helper.assertTrue(log.completed.contains(p1Spell),
+                            "expected Phase-1 spell to cast after reconcile");
+                })
+                .thenExecute(() -> {
+                    helper.assertFalse(log.started.contains(p2Spell),
+                            "Phase-2 spell must not fire while caster is at full HP");
+                    helper.assertTrue(ManagedCasterState.of(caster).sharedRecoveryRemaining(caster) > 0L,
+                            "loadout global_cast_cooldown=50 must activate shared recovery after Phase-1 cast");
+                    caster.setHealth(caster.getMaxHealth() * 0.35F);
+                })
+                .thenExecuteFor(15, () -> caster.setTarget(target))
+                .thenExecute(() -> helper.assertTrue(
+                        goal.activePhase() != null && "enraged".equals(goal.activePhase().id()),
+                        "activePhase must transition to enraged even while global_cast_cooldown is active"))
+                .thenWaitUntil(() -> {
+                    caster.setTarget(target);
+                    helper.assertTrue(log.completed.contains(p2Spell),
+                            "expected Phase-2 firebolt once global_cast_cooldown elapsed");
+                })
+                .thenExecute(() -> {
+                    log.close();
+                    long p2Rem = ManagedCasterState.of(caster).cooldownRemaining(p2Spell, caster);
+                    helper.assertTrue(p2Rem > 0L && p2Rem <= 50L,
+                            "enraged cooldown_multiplier=0.5 must scale explicit cooldown 100 -> 50, got remaining="
+                                    + p2Rem);
+                    caster.setHealth(caster.getMaxHealth() * 0.80F);
+                    IronsBridge.snapshotEconomy(caster);
+                    ManagedCasterState.forget(caster);
+                    ManagedCasterState restored = ManagedCasterState.of(caster);
+                    restored.hydrateFromEconomy(caster);
+                    helper.assertTrue(restored.latchedPhases().contains("enraged"),
+                            "once=true latched phase must survive unload/rehydrate via FieldRecords");
+                    caster.discard();
+                    target.discard();
+                })
+                .thenSucceed();
+    }
+
+    private static Mob spawnProtectedVillagerBystander(GameTestHelper helper, BlockPos rel) {
+        var sl = helper.getLevel();
+        EntityType<?> mcaType = BuiltInRegistries.ENTITY_TYPE
+                .getOptional(ResourceLocation.fromNamespaceAndPath("mca", "female_villager")).orElse(null);
+        if (mcaType != null) {
+            var created = mcaType.create(sl);
+            if (created instanceof Mob m) {
+                if (m instanceof net.minecraft.world.entity.AgeableMob am) {
+                    am.setAge(0);
+                }
+                BlockPos abs = helper.absolutePos(rel);
+                m.setPos(abs.getX() + 0.5, abs.getY(), abs.getZ() + 0.5);
+                m.setNoAi(true);
+                m.setNoGravity(true);
+                m.setInvulnerable(true);
+                sl.addFreshEntity(m);
+                return m;
+            }
+        }
+        Villager v = helper.spawn(EntityType.VILLAGER, rel);
+        v.setAge(0);
+        v.setNoAi(true);
+        v.setNoGravity(true);
+        v.setInvulnerable(true);
+        return v;
+    }
+
+    public static void targetAreaScorchRefusesProtectedAllyAlongSightline(GameTestHelper helper) {
+        helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+        ResourceLocation scorchId = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "scorch");
+        if (IronsBridge.getSpell(scorchId) == null) {
+            helper.fail("expected irons_spellbooks:scorch to exist");
+            return;
+        }
+
+        for (int z = 0; z <= 5; z++) {
+            helper.setBlock(new BlockPos(1, 1, z), net.minecraft.world.level.block.Blocks.STONE);
+        }
+
+        Mob caster = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 0));
+        caster.setPersistenceRequired();
+        double maxMana = primeMana(helper, caster, 300.0);
+
+        LoadoutEntry scorchEntry = new LoadoutEntry(
+                scorchId, 1, 1, 0.0, 16.0, 2.5, LoadoutEntry.Role.ATTACK,
+                1.0, 60, null, 0, null);
+        SpellcasterLoadout loadout = new SpellcasterLoadout(
+                EntityType.getKey(EntityType.HUSK), maxMana, 0.0, List.of(scorchEntry));
+        caster.goalSelector.removeAllGoals(g -> true);
+        caster.targetSelector.removeAllGoals(g -> true);
+        installForTest(caster, 2, new NpcSpellAttackGoal(caster, loadout));
+
+        Mob bystander = spawnProtectedVillagerBystander(helper, new BlockPos(1, 2, 1));
+
+        Zombie target = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 2, 4));
+        target.setNoAi(true);
+        target.setNoGravity(true);
+        target.setInvulnerable(true);
+        CastLog log = new CastLog(caster);
+
+        helper.startSequence()
+                .thenExecuteFor(35, () -> caster.setTarget(target))
+                .thenExecute(() -> {
+                    helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() >= maxMana - 0.5,
+                            "scorch must refuse to spend mana when its raycast hits a mid-lane protected villager");
+                    helper.assertFalse(log.started.contains(scorchId),
+                            "scorch must not open a cast session while a protected villager intercepts the sightline");
+                    bystander.discard();
+                })
+                .thenWaitUntil(() -> {
+                    caster.setTarget(target);
+                    helper.assertTrue(MagicData.getPlayerMagicData(caster).getMana() < maxMana - 0.5,
+                            "once the mid-lane villager leaves, scorch should cast and spend mana; why="
+                                    + CasterDiagnostics.describe(caster).lines());
+                })
+                .thenExecute(() -> {
+                    log.close();
+                    caster.discard();
+                    target.discard();
+                })
+                .thenSucceed();
+    }
+
+    public static void schoolCommandsAcceptUnquotedIdsAndHonorCommandEnabledToggle(GameTestHelper helper) {
+        Mob subject = helper.spawn(EntityType.HUSK, new BlockPos(1, 2, 1));
+        subject.setPersistenceRequired();
+        subject.goalSelector.removeAllGoals(g -> true);
+        subject.targetSelector.removeAllGoals(g -> true);
+
+        helper.runAtTickTime(2, () -> {
+            boolean prevEnabled = MagicNpcsConfig.SCHOOLS_COMMAND_ENABLED.get();
+            var server = helper.getLevel().getServer();
+            var dispatcher = server.getCommands().getDispatcher();
+            List<String> messages = new ArrayList<>();
+            net.minecraft.commands.CommandSource capture = new net.minecraft.commands.CommandSource() {
+                @Override
+                public void sendSystemMessage(net.minecraft.network.chat.Component msg) {
+                    messages.add(msg.getString());
+                }
+                @Override public boolean acceptsSuccess() { return true; }
+                @Override public boolean acceptsFailure() { return true; }
+                @Override public boolean shouldInformAdmins() { return false; }
+            };
+            net.minecraft.commands.CommandSourceStack opSrc = server.createCommandSourceStack()
+                    .withSource(capture)
+                    .withLevel(helper.getLevel())
+                    .withPermission(4);
+            try {
+                MagicNpcsConfig.SCHOOLS_COMMAND_ENABLED.set(true);
+                int r1 = dispatcher.execute(
+                        "magicnpcs school set " + subject.getStringUUID() + " irons_spellbooks:holy", opSrc);
+                helper.assertTrue(r1 >= 1,
+                        "unquoted irons_spellbooks:holy must execute cleanly, got " + r1 + " msgs=" + messages);
+                helper.assertTrue(ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "holy")
+                                .equals(SchoolData.getSchool(subject)),
+                        "expected assigned school irons_spellbooks:holy, got " + SchoolData.getSchool(subject));
+
+                int r2 = dispatcher.execute(
+                        "magicnpcs school set " + subject.getStringUUID() + " fire", opSrc);
+                helper.assertTrue(r2 >= 1,
+                        "unquoted bare school id 'fire' must normalize to irons_spellbooks:fire, msgs=" + messages);
+                helper.assertTrue(ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fire")
+                                .equals(SchoolData.getSchool(subject)),
+                        "expected assigned school irons_spellbooks:fire, got " + SchoolData.getSchool(subject));
+
+                MagicNpcsConfig.SCHOOLS_COMMAND_ENABLED.set(false);
+                boolean clearRejected = false;
+                try {
+                    int rClear = dispatcher.execute("magicnpcs school clear " + subject.getStringUUID(), opSrc);
+                    clearRejected = (rClear == 0);
+                } catch (com.mojang.brigadier.exceptions.CommandSyntaxException expected) {
+                    clearRejected = true;
+                }
+                helper.assertTrue(clearRejected,
+                        "school clear must be denied when schools.control.commandEnabled=false");
+                helper.assertTrue(ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "fire")
+                                .equals(SchoolData.getSchool(subject)),
+                        "denied school clear must leave existing school assignment untouched");
+
+                int rPool = dispatcher.execute("magicnpcs school pool", opSrc);
+                helper.assertTrue(rPool >= 1,
+                        "/magicnpcs school pool must remain accessible when commandEnabled=false");
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException ex) {
+                helper.fail("unexpected Brigadier CommandSyntaxException: " + ex.getMessage());
+                return;
+            } finally {
+                MagicNpcsConfig.SCHOOLS_COMMAND_ENABLED.set(prevEnabled);
+                subject.discard();
+            }
+            helper.succeed();
+        });
     }
 
 }

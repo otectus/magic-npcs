@@ -7,8 +7,8 @@ import com.otectus.magicnpcs.core.adapter.NpcAdapters;
 import com.otectus.magicnpcs.core.diag.DiagnosticContributors;
 import com.otectus.magicnpcs.integration.irons.CasterReconciler;
 import net.minecraft.world.entity.Mob;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.eventbus.api.IEventBus;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.NeoForge;
 import noppes.npcs.api.NpcAPI;
 import noppes.npcs.api.entity.ICustomNpc;
 import noppes.npcs.api.entity.data.INPCAi;
@@ -92,7 +92,7 @@ public final class CustomNpcsIntegration {
             CustomNpcsActivityState.setCancelCastHook(CasterReconciler::cancelCastForDialog);
         }
 
-        MinecraftForge.EVENT_BUS.register(CustomNpcsActivityState.class);
+        NeoForge.EVENT_BUS.register(CustomNpcsActivityState.class);
         DiagnosticContributors.register(new CustomNpcsDiagnostics());
 
         if (IronsCompat.isLoaded()) {
@@ -114,6 +114,10 @@ public final class CustomNpcsIntegration {
     public static void activate() {
         if (!probed || busRegistered) {
             return;
+        }
+        CustomNpcsCompat.onServerActivating();
+        if (IronsCompat.isLoaded()) {
+            CustomNpcsActivityState.setCancelCastHook(CasterReconciler::cancelCastForDialog);
         }
         apiBus = NpcAPI.Instance().events();
         bridge = new CustomNpcsEventBridge(apiBus, repairHook);
@@ -143,6 +147,7 @@ public final class CustomNpcsIntegration {
         if (repairReset != null) {
             repairReset.run();
         }
+        CustomNpcsCompat.refreshStatus();
     }
 
     /**

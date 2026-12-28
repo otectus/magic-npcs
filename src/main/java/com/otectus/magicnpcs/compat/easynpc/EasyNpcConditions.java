@@ -25,13 +25,13 @@ import net.minecraft.world.entity.Mob;
 public final class EasyNpcConditions {
 
     /** True when the NPC has a magic school assigned; {@code customData} optionally names which. */
-    public static final ResourceLocation HAS_SCHOOL = new ResourceLocation(MagicNpcs.MODID, "has_school");
+    public static final ResourceLocation HAS_SCHOOL = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "has_school");
 
     /** True when the NPC currently has a working casting goal. */
-    public static final ResourceLocation CAN_CAST = new ResourceLocation(MagicNpcs.MODID, "can_cast");
+    public static final ResourceLocation CAN_CAST = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "can_cast");
 
     /** True when the NPC's current mana is at least {@code value} (default 1). */
-    public static final ResourceLocation HAS_MANA = new ResourceLocation(MagicNpcs.MODID, "has_mana");
+    public static final ResourceLocation HAS_MANA = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "has_mana");
 
     private EasyNpcConditions() {}
 

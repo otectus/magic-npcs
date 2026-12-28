@@ -1,12 +1,14 @@
 # Magic NPCs
 
-**Minecraft 1.20.1 · Forge · `modid: magicnpcs`**
+**Minecraft 1.21.1 (NeoForge) & Minecraft 1.20.1 (Forge) · `modid: magicnpcs`**
 
-Magic NPCs brings **field lessons**, **village magic**, and **datapack-driven spellcasting** to
-Minecraft 1.20.1 Forge. Use the craftable **School Tome** and **Field Wraps** to inspect allies,
-teach eight tactical field lessons, and configure **Iron's Spells 'n Spellbooks** magic across
-**MCA Reborn** residents, **Villager Recruits**, **Easy NPC**, **CustomNPCs**, and any modded mob.
-Every dependency is optional — practical field care and the School Tome work even without Iron's.
+Magic NPCs brings **field lessons**, **village magic**, **phased spellcaster encounters**, and
+**datapack-driven spellcasting** to Minecraft 1.21.1 NeoForge and 1.20.1 Forge at full feature
+parity. Use the craftable **School Tome** and **Field Wraps** to inspect allies, teach eight
+tactical field lessons, commission settlement mages, and configure **Iron's Spells 'n Spellbooks**
+magic (plus 401 empirically verified spells across 12 popular add-ons) across **MCA Reborn**
+residents, **Villager Recruits**, **Easy NPC**, **CustomNPCs-Unofficial**, and any modded mob. Every
+dependency is optional — practical field care and the School Tome work even without Iron's.
 
 ## Documentation
 
@@ -34,10 +36,11 @@ Browse the full documentation starting at the [documentation hub](docs/README.md
   once, at the moment Iron's accepts a cast — a spell that is refused costs nothing.
 - Spells follow a **layered support model** with five tiers of verification: (1) operator
   config overrides (`spells.capabilityOverrides`); (2) datapack manifests (`data/<namespace>/spell_manifests/*.json`);
-  (3) the built-in Iron's table (reviewed against this build's Iron's version); (4) namespace trust
+  (3) the built-in Iron's table (111 spells verified against `3.16.4`) **plus** shipped built-in
+  add-on manifests (401 empirically audited spells across 12 add-ons); (4) namespace trust
   (`spells.trustedNamespaces`, weak claim, not verified); (5) nothing (unverified, skipped by default).
-  An Iron's add-on spell starts as UNVERIFIED and can be enabled through a manifest, namespace trust,
-  or the global `spells.allowUnverifiedSpells` opt-in. See [Iron's add-ons guide](docs/compat/irons-addons.md).
+  Unlisted add-on spells remain `UNVERIFIED` until enabled via a manifest, override, namespace trust,
+  or `spells.allowUnverifiedSpells`. See [Iron's add-ons guide](docs/compat/irons-addons.md).
 
 ### Villager Recruits (optional)
 
@@ -63,26 +66,26 @@ wind-up, reactive conditions — so one config toggle silently changed what a da
 
 ## Dependencies
 
-| Mod | Required? | Version (1.20.1) |
-|-----|-----------|------------------|
-| Forge | yes | **47.4.0+** (required by Iron's 3.15.x) |
-| Iron's Spells 'n Spellbooks | optional (for spellcasting) | `1.20.1-3.15.0` – `1.20.1-3.16.5` |
-| GeckoLib | (Iron's dep) | `4.8+` |
-| Curios API | (Iron's dep) | `5.4.7+` |
-| PlayerAnimator | (Iron's dep) | `1.0.2-rc1+` |
-| MCA Reborn | optional | `7.7.5+1.20.1` (village profiles, mentorship, family & buildings) |
-| Villager Recruits | optional | `1.15.0+` (live ownership, rank scaling, orders & tactical training) |
-| MCA Companions (`mcamobcompat`, `mcacrime`, `mcakingdoms`, `mcaactivities`, `mcaconversations`) | optional | Safety, custody, settlement authority, scheduling & dialogue hint bridges |
-| Easy NPC | optional | `7.11.0+` (soft dependency; enables the Easy NPC adapter) |
-| CustomNPCs | optional | `1.20.1.20260711` (soft dependency; enables the CustomNPCs adapter; other builds report `PRESENT_UNSUPPORTED` and disable integration) |
+| Mod | Required? | Version (1.21.1 NeoForge) |
+|-----|-----------|---------------------------|
+| NeoForge | yes | **21.1.0+** (tested on `21.1.268`, Java 21) |
+| Iron's Spells 'n Spellbooks | optional (for spellcasting) | `1.21.1-3.15.0` – `1.21.1-3.16.5` |
+| GeckoLib | (Iron's dep) | `4.7.5.1+` (tested on `4.8.4`) |
+| Curios API | (Iron's dep) | `9.0.5+1.21.0+` (tested on `9.5.1+1.21.1`) |
+| PlayerAnimator | (Iron's dep) | `2.0.1+1.21.1+` (tested on `2.0.4+1.21.1`) |
+| Iron's Lib | (Iron's 3.16.2+ dep) | `1.21.1-2.x` (tested on `1.21.1-2.4.0`) |
+| MCA Reborn | optional | `7.7.33+` (verified against `7.8.5+1.21.1`) |
+| Villager Recruits | optional | `1.15.0+` (verified against `1.15.2` NeoForge 1.21.1) |
+| MCA Companions (`mcamobcompat`, `mcacrime`, `mcakingdoms`, `mcaconversations`) | optional | Safety, custody, settlement authority & commissioning, and dialogue hint bridges |
+| Easy NPC: Core | optional | `7.11.0+` (verified against `7.11.0` and `7.24.0` NeoForge 1.21.1) |
+| CustomNPCs-Unofficial | optional | `1.21.1.20241226` (soft dependency; other builds report `PRESENT_UNSUPPORTED` and disable integration) |
 
-Magic NPCs **does not bundle** Iron's or Recruits — install them yourself.
+Magic NPCs **does not bundle** Iron's, Recruits, Easy NPC, or CustomNPCs — install them yourself.
 
-The Iron's range in `mods.toml` is `[1.20.1-3.15.0, 1.20.1-3.17.0)`: it ends where the
-verification ends. The mob-cast manifest was derived from the 1.20.1-3.16.3 bytecode, and a
-later Iron's may add spells or change the cast lifecycle — at which point this build would be
-claiming verified support for code it has never seen. The startup log names the Iron's version
-it found and the range it was checked against.
+The Iron's range in `neoforge.mods.toml` is `[1.21.1-3.15.0, 1.21.1-3.17.0)`: it ends where the
+verification ends. The mob-cast manifest (111 rows) reconciles cleanly against `1.21.1-3.16.4` with
+zero unregistered and zero unlisted spells, and the startup log names the Iron's version detected
+and the range it was checked against.
 
 ## Datapacks: make any mob a spellcaster
 
@@ -102,10 +105,10 @@ A datapack lives in `<world>/datapacks/<your_pack>/`. The minimum is two files:
             └── elite_wizard.json ← any file name you like
 ```
 
-`pack.mcmeta` (Minecraft **1.20.1 → `pack_format` 15**):
+`pack.mcmeta` (Minecraft **1.21.1 → `pack_format` 48**):
 
 ```json
-{ "pack": { "pack_format": 15, "description": "My Magic NPCs loadouts" } }
+{ "pack": { "pack_format": 48, "description": "My Magic NPCs loadouts" } }
 ```
 
 Then run `/reload` (or rejoin the world); `/datapack list` confirms it loaded. The
@@ -130,19 +133,23 @@ loadout's **`entity_type`** is what matters — not the file name or namespace.
 |-------|---------|---------|
 | `entity_type` | — | target entity id (the opt-in) |
 | `profession` | *(none)* | optional villager profession id — scopes the loadout to one profession (see below) |
-| `enabled` | `true` | `false` makes the loadout inert; with `"replace": true` it switches the whole entity type off (see [Turning casting off](#12-turning-a-mobs-casting-off)). A disabled loadout may omit `spells` |
-| `native_attack` | `coexist` | how the casting goal coexists with the mob's own attack AI: `coexist` / `suppress` / `yield` (see [Mobs with native ranged AI](#13-mobs-with-their-own-ranged-attack-ai)) |
+| `enabled` | `true` | `false` makes the loadout inert; with `"replace": true` it switches the whole entity type off (see [Turning casting off](#11-turning-a-mobs-casting-off)). A disabled loadout may omit `spells` |
+| `allow_training` | `false` | permits non-operators with edit authority to replace, stop, or train an NPC using this loadout |
+| `native_attack` | `coexist` | how the casting goal coexists with the mob's own attack AI: `coexist` / `suppress` / `yield` (see [Mobs with native ranged AI](#12-mobs-with-their-own-ranged-attack-ai)) |
 | `goal_priority` | *(global `castingGoalPriority`)* | `GoalSelector` priority for this loadout's casting goal |
 | `max_mana` / `mana_regen` | 100 / 10 | base values for the mob's Iron's mana attributes |
+| `global_cast_cooldown` | *(global `globalCastCooldownTicks`)* | optional shared per-caster recovery floor (ticks) between casts of *different* spells |
+| `phases` | *(none)* | optional declarative encounter phases (`id`, `priority`, `condition`, `once`, `hysteresis`, `cooldown_multiplier`, `global_cast_cooldown`); spells tag `"phase": "<id>"` |
 | `spell` | — | an Iron's spell registry id |
 | `level` | 1 | spell level to cast at |
 | `weight` | 1 | relative pick weight among castable spells |
 | `min_range` / `max_range` | 0 / 20 | target distance window (blocks) for `attack` spells |
 | `safety_radius` | 1.5 | friendly-fire clearance (blocks); larger for AoE spells |
-| `role` | `attack` | `attack` (aim at the hostile target) or `support` (self-cast when hurt) |
+| `role` | `attack` | `attack` (aim at the hostile target) or `support` (self/ally heal or buff; optional `recipient`, `recipient_health_at_most`, `ally_radius`) |
 | `cast_chance` | *(global `castChance`)* | optional [0..1] chance to actually cast on each decision (a "hesitation") |
 | `cooldown` | *(none)* | optional explicit cooldown in ticks; overrides the multiplier path (floored by `minCooldownTicks`) |
 | `cooldown_multiplier` | *(global `cooldownMultiplier`)* | optional per-spell cooldown multiplier (ignored if `cooldown` is set) |
+| `cast_time` / `cast_time_multiplier` | *(Iron's default)* | optional native `LONG`/`CONTINUOUS` charge duration in ticks or multiplier (`cast_time` wins when both set) |
 | `windup` | *(global `castWindupTicks`)* | optional aim wind-up in ticks before this attack spell fires |
 | `condition` | *(none)* | optional reactive trigger object — see [Reactive conditions](#9-reactive-conditions) |
 
@@ -323,7 +330,7 @@ entries merge across packs:
 }
 ```
 
-Place that at `data/magicnpcs/tags/items/spell_focuses.json` in your pack. With
+Place that at `data/magicnpcs/tags/item/spell_focuses.json` in your pack. With
 `schools.schoolAwareFocus = true`, a school caster may instead hold a focus for **its own**
 school (e.g. an Iron's *fire focus* for a fire NPC).
 
@@ -441,8 +448,8 @@ gate; for an ATTACK spell it is an extra gate on top of range/line-of-sight.
 
 | Field | Meaning |
 |-------|---------|
-| `self_hp_below` | eligible when the caster's HP fraction is below this (0–1) |
-| `target_hp_below` | eligible when the target's HP fraction is below this (an "execute"; ATTACK only) |
+| `self_hp_below` / `self_hp_at_or_above` | eligible when the caster's HP fraction is below / at-or-above this (0–1) — ideal for phased boss attacks |
+| `target_hp_below` / `target_hp_at_or_above` | eligible when the target's HP fraction is below / at-or-above this (ATTACK only) |
 | `enemies_within` + `enemies_radius` | eligible when ≥ N hostiles are within the radius (blocks; default 8) — favours AoE when swarmed |
 | `when_recently_hurt` + `recent_damage_window` | eligible only if the caster took mob damage within the window (ticks; default 60) — e.g. a blink/retaliation |
 
@@ -499,7 +506,7 @@ nothing by default — see the example below.
 
 ### 11. Turning a mob's casting off
 
-Three ways, in increasing order of bluntness:
+Four ways, in increasing order of bluntness:
 
 1. **One JSON file** — a disabled loadout with `"replace": true` suppresses every loadout for that
    key, including the mod's own. No jar edits, survives `/reload`, and `spells` may be omitted:
@@ -613,7 +620,10 @@ syntax error. `<angle brackets>` are placeholders; do not type the brackets.
 | `/magicnpcs reconcile [targets]` | re-evaluate managed casting state against the current data, now |
 | `/magicnpcs school pool [school]` | what a magic school's generated pool contains, and the exact filter that dropped each spell |
 | `/magicnpcs school info <targets>` | each NPC's assigned school, its mode (`AUTO` / `MANUAL_SCHOOL` / `MANUAL_DISABLED`) **and which source is actually driving it** |
-| `/magicnpcs spells [filter]` | the valid Iron's spell ids with provenance (`V`erified, config `O`verride, manifest `M`, namespace-`T`rusted, `U`nverified) showing which layer decided each spell's mob-cast capability; unverified rows end with " — unverified: trust the namespace or add a manifest row (docs/compat/irons-addons.md)" |
+| `/magicnpcs spells [filter]` | the valid Iron's spell ids with capability, filter status, and provenance (`V`erified, config `O`verride, manifest `M`, namespace-`T`rusted, `U`nverified) |
+| `/magicnpcs trace status` | bounded opt-in casting telemetry (`trace on|off|status|recent|clear`): MSPT percentiles, cast cadence, LineOfFire scan counts, and refuse/cancel breakdowns (available even without Iron's) |
+| `/magicnpcs training stats` | Iron's-free training & bridge diagnostics (`training inspect|validate|stats|unlock`) |
+| `/magicnpcs commission <school>` | optional **MCA: Kingdoms** settlement mage commissioning for the guard/owned recruit you are looking at (within 5 blocks, permission 0); also accepts `/magicnpcs commission <targets> <school>` |
 
 Copy-paste examples for the nearest skeleton:
 
@@ -685,10 +695,11 @@ visible, telegraphed aim; `support`/self-cast spells don't aim at enemies.
 Magic NPCs is mod-agnostic: **any** mob with a datapack loadout casts. On top of
 that, these layers add mod-aware safety:
 
+- **MCA Reborn** — dedicated isolated integration (`compat.mca = true` on fresh installs): six curated resident profiles (`healer`, `herbalist`, `scholar`, `smith`, `warden`, `sentry`), adult/profession/chore/dialogue/peaceful awareness, MCA guard brain targeting (with hostile zombie villager handling), trust & live family checks, Library/Armory/Infirmary village building bonuses, `magicnpcs:*` `npc_traits`, and optional bridges for **MCA: Mob Compatibility**, **MCA: Crime**, **MCA: Kingdoms**, and **MCA: Conversations**.
 - **Villager Recruits** — first-class compiled adapter: rank-scaled mana,
   diplomacy-aware targeting (`shouldAttack`), and respect for the command system (a
   recruit ordered to a passive/flee state won't cast). Ships loadouts for `recruit`,
-  `bowman`, `crossbowman`, `captain`.
+  `bowman`, `crossbowman`, `captain` (all with `allow_training: true`).
 - **Generic owner/team protection** — vanilla-only adapter (scoreboard teams +
   `OwnableEntity`, which tamable companions/pets implement). Gives **Human Companions**
   and any owned/teamed NPC friendly-fire safety toward its owner and siblings with no
@@ -722,18 +733,18 @@ NPC is opt-in by default — it must have an explicit loadout, a School Tome ass
 silently gain spells on install. Disable the integration with `customnpcs.bridgeEnabled = false` (in
 `config/magicnpcs-common.toml`) to stop all CustomNPC casting and repair, or use `compat.customnpcs = false`
 to block datapack loadouts while keeping the adapter active. See
-[Compatibility — CustomNPCs](docs/COMPATIBILITY.md#customnpcs-gbport-unofficial-120120260711)
+[Compatibility — CustomNPCs-Unofficial](docs/COMPATIBILITY.md#customnpcs-unofficial-121120241226)
 for loadout targeting with trait conditions (`npc_traits`), the trait namespace
 (`customnpcs:job/<job>`, `role/`, `faction/`, etc.), and the script bridge. Owner and
 faction protection stay on even if the integration is disabled.
 
-Other NPC mods (**Guard Villagers, MCA Reborn, MineColonies, Human
+Other NPC mods (**Guard Villagers, MineColonies, Human
 Companions, More/Plus Villagers**) are supported via **config-gated datapack
 loadouts** — no hard dependency. Each has a toggle under `[compat]` in
-`config/magicnpcs-common.toml` (default **off**); enable it, then drop in a loadout for that mod's
+`config/magicnpcs-common.toml` (default **off**, while **MCA Reborn** `compat.mca` defaults **on**
+for curated village roles and mentorship); enable it, then drop in a loadout for that mod's
 entity types. A ready Guard Villagers loadout ships (inert until `compat.guardvillagers = true`), and
-copy-paste examples for the rest live in [`docs/loadouts/`](docs/loadouts/README.md), which also
-covers the known limitations (profession-scoped casting and trades are future work).
+copy-paste examples for the rest live in [`docs/loadouts/`](docs/loadouts/README.md).
 
 **Your datapack always wins over a shipped one.** If you write your own loadout for, say,
 `guardvillagers:guard`, it replaces the bundled one entirely — no `"replace": true` needed. Confirm
@@ -749,7 +760,7 @@ Each individual recruit/villager can be assigned a specific Iron's **school** (f
 ice, lightning, holy, ender, blood, evocation, nature, eldritch); its spell pool is
 built dynamically from that school. Assignment is automatic on spawn (persisted), and
 also adjustable per-NPC via the `/magicnpcs school` command or the **School Tome** item
-(right-click to **inspect**, sneak-right-click to **cycle**; cycling past the last usable school clears it). Villagers only cast offensively when something
+(right-click to **Inspect**, sneak-right-click to jump to **Teach** with confirmation, or choose **Stop casting**). Villagers only cast offensively when something
 gives them a target: a guard/NPC mod, or the opt-in `schools.villagers.selfDefense`. Raids do **not**
 — vanilla never targets for a villager. Vanilla passivity is otherwise preserved, and a wounded one
 will use a support spell out of combat.
@@ -776,20 +787,22 @@ are in [`docs/schools.md`](docs/schools.md).
 
 ## Configuration
 
-Magic NPCs has **two** config files (see [Configuration](docs/CONFIGURATION.md)):
+Magic NPCs has **three** config files (see [Configuration](docs/CONFIGURATION.md) for every option, default, and range):
 
 | File | Scope | Holds |
 |---|---|---|
-| `saves/<world>/serverconfig/magicnpcs-server.toml` | **per world**, auto-synced to clients | every gameplay tunable |
-| `config/magicnpcs-common.toml` | **every world** | `[compat]` namespace toggles and `general.debugLogging` — installation facts, not balance |
+| `saves/<world>/serverconfig/magicnpcs-server.toml` | **per world**, auto-synced to clients | every gameplay, school, field-lesson, MCA, performance, and commissioning tunable |
+| `config/magicnpcs-common.toml` | **every world** | `[compat]` namespace toggles, `[mca].allowUnscopedLoadouts`, `[integration]` companion bridge switches, `[customnpcs]` install switches, and `general.debugLogging` |
+| `config/magicnpcs-client.toml` | **local client only** | `[presentation]` School Tome layout, accessibility (`compact`, `highContrast`, `reducedMotion`, `showHints`), and local UI sound `volume` |
 
-Per-world gameplay settings:
+Per-world server settings (`magicnpcs-server.toml`):
 
 - **general** — `enableSpellcasting`, `castingGoalPriority`, `castingGoalUsesLookFlag`,
-  `disabledEntityTypes`, `suppressibleAttackGoals`, `attackGoalNamePatterns`
+  `disabledEntityTypes`, `suppressibleAttackGoals`, `attackGoalNamePatterns`,
+  `strictLoadoutSchema`, `reconcileBatchSize`
 - **balance** — `manaMultiplier`, `cooldownMultiplier`, `regenMultiplier`,
-  `decisionIntervalTicks`, `castChance`, `minCooldownTicks`, `supportHealthThreshold`,
-  `supportOutOfCombat`, `supportOutOfCombatIntervalTicks`,
+  `decisionIntervalTicks`, `castChance`, `minCooldownTicks`, `globalCastCooldownTicks`,
+  `supportHealthThreshold`, `supportOutOfCombat`, `supportOutOfCombatIntervalTicks`,
   `friendlyFireCheck`, `peacefulDisablesCasting`, `difficultyScaling`,
   `casterMovement`, `casterMovementSpeed`, `rankLevelPerRank`, `rankLevelMaxBonus`
 - **targeting** — `requireLineOfSight`, `castWindupTicks`, `protectBystanders`,
@@ -801,33 +814,36 @@ Per-world gameplay settings:
   see [Reactive conditions](#9-reactive-conditions))
 - **feedback** — `telegraphs`, `schoolParticles`, `telegraphGlow`, `telegraphVolume`,
   `minDangerTier` (the cast "tell" shown during a caster's wind-up)
-- **spells** — `spellBlacklist` and `spellWhitelist` now accept `namespace:*` wildcards;
-  `trustedNamespaces` (namespace list), `capabilityOverrides` (spell id to capability map),
-  and the global `allowUnverifiedSpells` opt-in for unverified add-on spells
-- **recruits** — `enabled`, `manaPerLevel`
+- **spells** — `spellBlacklist` and `spellWhitelist` (accepting `namespace:*` wildcards),
+  `trustedNamespaces`, `capabilityOverrides`, and `allowUnverifiedSpells`
+- **recruits / easynpc / customnpcs / builtinLoadouts** — per-integration balance, faction/dialog/script rules, and individual switches for the 5 shipped loadouts (`recruit`, `bowman`, `crossbowman`, `captain`, `guard`)
 - **schools** — magic-school assignment (`enableSchools`, `allowedSchools`, `maxRarity`,
   `maxSpellLevel`, `spellsPerSchool`, `allowedCastTypes`, weighting, base mana,
-  `schoolAwareFocus`…) with `schools.recruits.*`, `schools.villagers.*`, and command/item
-  toggles — see [`docs/schools.md`](docs/schools.md)
+  `schoolAwareFocus`…) with `schools.recruits.*`, `schools.villagers.*`, `schools.easynpc.*`,
+  `schools.customnpcs.*`, and `schools.control.*` — see [`docs/schools.md`](docs/schools.md)
+- **field / mca / performance / kingdoms** — field lesson timers & wrap cap, MCA resident profiles/mentors/building bonuses/social feedback, tick budgets (`discoverPerTick`, `aidScansPerTick`), and MCA: Kingdoms settlement mage commissioning (`[kingdoms]`)
 
 In `config/magicnpcs-common.toml`:
 
 - **general** — `debugLogging`
-- **compat** — per-mod loadout toggles (`guardvillagers`, `mca`, `minecolonies`,
-  `easynpc`, `humancompanions`, `morevillagers`, `villagersplus`), all default **off**.
+- **compat** — per-mod loadout toggles (`mca` defaults **on**; `guardvillagers`, `minecolonies`,
+  `easynpc`, `customnpcs`, `humancompanions`, `morevillagers`, and `villagersplus` default **off**).
   Magic NPCs logs a warning when one of those mods is installed while its toggle is off.
+- **mca** — `allowUnscopedLoadouts` (default `false`)
+- **integration** — independent switches for optional companion bridges (`conversations`, `mobCompatibility`, `crime`, `kingdoms`, `activities`, all default `true`)
+- **customnpcs** — `bridgeEnabled`, `scriptGlobalEnabled` (both default `true`)
 
 > **Upgrading from 0.5.0 or earlier:** `[compat]` and `general.debugLogging` used to live in the
-> per-world server file. Both locations are read for this release (a toggle is on if *either* file
-> enables it), so nothing resets — but move them to the common file; the server-side copies are
-> removed in 0.8.0. A one-time warning in the log names any key still in the old place.
+> per-world server file. Deprecated fallback copies remain readable for compatibility (except
+> `compat.mca`, where an explicit common `false` always wins), and will be removed in a future
+> release. Move any legacy entries to `config/magicnpcs-common.toml`.
 
 ### Modpack authors: shipping config defaults
 
 - `config/magicnpcs-common.toml` — just ship the file. It is global, so there is nothing else to do.
 - `magicnpcs-server.toml` is **per world**, which is why a plain `config/` copy appears to be
   ignored. Two supported paths:
-  - **New worlds:** put your file at `defaultconfigs/magicnpcs-server.toml` in the pack root. Forge
+  - **New worlds:** put your file at `defaultconfigs/magicnpcs-server.toml` in the pack root. NeoForge
     copies it into every newly created world. This is the correct, supported mechanism.
   - **An existing world:** the file has to go at
     `saves/<world>/serverconfig/magicnpcs-server.toml` (single-player) or
@@ -837,7 +853,7 @@ In `config/magicnpcs-common.toml`:
 ### Disabling risky integrations
 
 Every integration is opt-in or independently toggleable. To keep things conservative
-in a large pack: leave all `[compat]` toggles off (the default), keep
+in a large pack: leave `[compat]` toggles off as desired, keep
 `protectBystanders`/`protectOwners`/`requireLineOfSight` on, and use `spellBlacklist`
 (or a strict `spellWhitelist`) to bar high-collateral spells. Setting
 `enableSpellcasting = false` disables the whole system without removing the mod.
@@ -847,18 +863,19 @@ in a large pack: leave all `[compat]` toggles off (the default), keep
 ```
 ./gradlew build
 ```
-Produces `build/libs/magicnpcs-<version>.jar` (reobfuscated; ships no third-party
-classes). The shipped loadouts + the `spell_focuses` tag are generated (committed under
-`src/generated/resources`); after editing the data providers, regenerate them with
-`./gradlew runData`. Check `gradle.properties` and `build.gradle` for pinned dev-runtime
-profiles; the Recruits and CustomNPCs compile-only jars belong in `libs/` and are never
-bundled or committed.
+Produces `build/libs/magicnpcs-<version>.jar` (Mojmap NeoForge 1.21.1 jar; ships no third-party
+classes; requires Java 21). The shipped loadouts, field lessons, resident roles, recipes,
+advancements, and item tags are generated (committed under `src/generated/resources`); after
+editing the data providers, regenerate them with `./gradlew runData`. All compile-only and
+optional runtime dependencies resolve via Maven/Modrinth coordinates declared in
+`gradle.properties` (never bundled).
 
 **Dev profiles** are available under `-P`:
-- **`-PdevRuntime`** — full Iron's + Recruits + Easy NPC + CustomNPCs stack for casting GameTests. Requires fixture jars in `libs/`.
-- **`-PeasyNpcRuntime`** — Easy NPC alone (lightweight isolation test; casting dormant).
-- **`-PcustomNpcsRuntime`** — CustomNPCs alone (lightweight isolation test; casting dormant).
-- **`-PluminousRuntime`** (0.9.0+) — LUMINOUS: BEASTS for Luminous mob integration verification. runtimeOnly → never bundled. Additive to `-PdevRuntime`. All-Rights-Reserved; nothing under `src/` references it.
+- **`-PdevRuntime`** — Iron's Spellbooks + dependencies (`irons_lib`, GeckoLib, Curios, PlayerAnimator) + Recruits + Easy NPC stack for casting GameTests.
+- **`-PeasyNpcRuntime`** — Easy NPC alone (add `-PeasyNpcLatest` for `7.24.0`).
+- **`-PcustomNpcsRuntime`** — CustomNPCs-Unofficial alone (or combined with `-PdevRuntime` for dedicated server verification).
+- **`-PrecruitsRuntime`** — Villager Recruits alone.
+- **`-PmcaRuntime`** / **`-PmcaCompanionsRuntime`** — MCA Reborn and optional companion bridges.
 
 ## License
 

@@ -12,7 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraftforge.common.MinecraftForge;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -80,7 +80,7 @@ public final class MagicNpcEvents {
             return true; // never block a cast because the announcement could not be made
         }
         MagicNpcCastEvent.Pre event = new MagicNpcCastEvent.Pre(caster, spellId, level, target, source);
-        boolean cancelled = MinecraftForge.EVENT_BUS.post(event);
+        boolean cancelled = NeoForge.EVENT_BUS.post(event).isCanceled();
         String reason = cancelled ? event.getCancelReason() : "an NPC script vetoed the cast";
         if (!cancelled) {
             cancelled = NpcAdapters.resolve(caster).publish(caster,
@@ -171,7 +171,7 @@ public final class MagicNpcEvents {
         if (entity == null || entity.level().isClientSide()) {
             return;
         }
-        MinecraftForge.EVENT_BUS.post(
+        NeoForge.EVENT_BUS.post(
                 new MagicNpcSchoolChangedEvent(entity, oldSchool, newSchool, mode, source));
         if (!(entity instanceof Mob mob)) {
             return; // only a Mob has an adapter to publish to
@@ -240,7 +240,7 @@ public final class MagicNpcEvents {
      */
     private static void post(Mob caster, String phase, Object event) {
         try {
-            MinecraftForge.EVENT_BUS.post((net.minecraftforge.eventbus.api.Event) event);
+            NeoForge.EVENT_BUS.post((net.neoforged.bus.api.Event) event);
         } catch (RuntimeException | LinkageError failure) {
             MagicNpcs.LOGGER.error("[magicnpcs] a listener threw handling the cast-{} event for {}; "
                             + "the cast is unaffected and other casters continue.",

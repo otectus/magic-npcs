@@ -1,10 +1,12 @@
 # Worked Field Lesson Records (`data/<ns>/field_lessons/*.json`)
 
 All eight shipped field lessons are generated under
-`src/generated/resources/data/magicnpcs/field_lessons/` and parsed by `TrainingReloadListener`.
-Pack authors may override any built-in ID, disable one cleanly with a complete tombstone
-`{"format": 1, "enabled": false}`, or add alternate tuned variants sharing the same finite `action`
-enum value.
+`src/generated/resources/data/magicnpcs/field_lessons/` and parsed by `TrainingReloadListener`
+(strict UTF-8, duplicate-key rejection, unknown-key rejection, 32 KiB per-file limit, max 256
+lessons, atomic paired publish with `resident_roles`). Pack authors may override any built-in ID,
+disable one cleanly with a complete tombstone `{"format": 1, "enabled": false}`, or add alternate
+tuned variants sharing the same finite `action` enum value. Run `/magicnpcs training validate`
+in-game after `/reload` to verify changes.
 
 ## Practical Lessons (Iron's-free)
 

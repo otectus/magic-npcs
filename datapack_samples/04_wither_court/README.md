@@ -54,3 +54,7 @@ Iron's Spells 'n Spellbooks. No `[compat]` toggle needed — every entity type h
 
 Watch `heartstop` stay unused until the target's health drops under 35%, and watch the lord
 reposition on its own once it engages — that's `native_attack: suppress` driving caster movement.
+
+For a dedicated **two-phase boss** using declarative `phases`, `self_hp_at_or_above`, `once`
+latching, `hysteresis`, and per-phase cooldown pacing, see
+[`../11_phased_boss/`](../11_phased_boss/README.md).

@@ -38,9 +38,11 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.entity.player.PlayerInteractEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.neoforged.bus.api.ICancellableEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -70,7 +72,7 @@ public final class TomeService {
     private static final int MAX_READS_PER_20T = 8;
     private static final int MAX_MUTATIONS_PER_20T = 2;
     private static final long TEACHER_HINT_INTERVAL = 20L;
-    private static final int ROWS_PER_PAGE = 8;
+    private static final int ROWS_PER_PAGE = 5;
 
     private record DedupKey(UUID playerUuid, InteractionHand hand, UUID entityUuid, long gameTick) {}
 
@@ -134,16 +136,17 @@ public final class TomeService {
 
     @SubscribeEvent
     public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        handleEntityClick(event, event.getTarget());
+        handleEntityClick(event, event, event.getTarget(), event::setCancellationResult);
     }
 
     @SubscribeEvent
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        handleEntityClick(event, event.getTarget());
+        handleEntityClick(event, event, event.getTarget(), event::setCancellationResult);
     }
 
-    private static void handleEntityClick(PlayerInteractEvent event, Entity target) {
-        if (event.isCanceled()) {
+    private static void handleEntityClick(PlayerInteractEvent event, ICancellableEvent cancellable,
+                                          Entity target, java.util.function.Consumer<InteractionResult> setResult) {
+        if (cancellable.isCanceled()) {
             return; // Respect prior cancellation (§5 R06).
         }
         Player player = event.getEntity();
@@ -164,8 +167,8 @@ public final class TomeService {
         }
         InteractionResult prior = INTERACT_DEDUP.get(key);
         if (prior != null) {
-            event.setCanceled(true);
-            event.setCancellationResult(prior);
+            cancellable.setCanceled(true);
+            setResult.accept(prior);
             return;
         }
 
@@ -174,8 +177,8 @@ public final class TomeService {
             return;
         }
 
-        event.setCanceled(true);
-        event.setCancellationResult(InteractionResult.SUCCESS);
+        cancellable.setCanceled(true);
+        setResult.accept(InteractionResult.SUCCESS);
         INTERACT_DEDUP.put(key, InteractionResult.SUCCESS);
 
         if (!player.level().isClientSide() && player instanceof ServerPlayer sp) {
@@ -225,7 +228,7 @@ public final class TomeService {
     }
 
     @SubscribeEvent
-    public static void onPlayerDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
+    public static void onPlayerDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
             closeContext(sp.getUUID(), "message.magicnpcs.unavailable");
             ObservationService.cancelWatch(sp.getUUID());
@@ -549,8 +552,9 @@ public final class TomeService {
                     return;
                 }
                 tc.page = TomeProtocol.Page.FIELD_NOTES;
+                String studySecs = String.valueOf(Math.max(1L, (endTick - now + 19L) / 20L));
                 sendResult(player, tc, pkt.sequence(), 0L, now, TomeProtocol.ResultCode.STARTED_PROGRESS,
-                        "gui.magicnpcs.progress.studying", List.of(), false,
+                        "gui.magicnpcs.progress.studying", List.of(studySecs), false,
                         buildFieldNotesDto(player, sl, tc.pageIndex), endTick);
             }
             default -> sendResult(player, tc, pkt.sequence(), 0L, now, TomeProtocol.ResultCode.DENIED,
@@ -859,8 +863,9 @@ public final class TomeService {
             return;
         }
         tc.page = TomeProtocol.Page.LESSONS;
+        String learnSecs = String.valueOf(Math.max(1L, (endTick - now + 19L) / 20L));
         sendResult(player, tc, pkt.sequence(), currentActorRevision(sl, mob), now,
-                TomeProtocol.ResultCode.STARTED_PROGRESS, "gui.magicnpcs.progress.learning", List.of(),
+                TomeProtocol.ResultCode.STARTED_PROGRESS, "gui.magicnpcs.progress.learning", List.of(learnSecs),
                 false, buildActorDto(player, sl, mob, tc), endTick);
     }
 
@@ -892,8 +897,9 @@ public final class TomeService {
             return;
         }
         tc.page = TomeProtocol.Page.LESSONS;
+        String teachSecs = String.valueOf(Math.max(1L, (endTick - now + 19L) / 20L));
         sendResult(player, tc, pkt.sequence(), liveRev, now, TomeProtocol.ResultCode.STARTED_PROGRESS,
-                "gui.magicnpcs.progress.teaching", List.of(), false,
+                "gui.magicnpcs.progress.teaching", List.of(teachSecs), false,
                 buildActorDto(player, sl, mob, tc), endTick);
     }
 
@@ -1222,10 +1228,7 @@ public final class TomeService {
         if (records != null) {
             FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
             if (econ != null) {
-                long maxRem = 0L;
-                for (Long deadline : econ.spellDeadlinesSnapshot().values()) {
-                    maxRem = Math.max(maxRem, deadline - now);
-                }
+                long maxRem = econ.longestRelevantCooldown(now);
                 if (maxRem > 0L) {
                     longestCdSec = (int) ((maxRem + 19L) / 20L);
                 }
@@ -1411,13 +1414,21 @@ public final class TomeService {
         if (!ironsLoaded) {
             return "message.magicnpcs.no_iron";
         }
+        boolean hasPractical = false;
         if (ar != null && ar.equippedLesson() != null) {
             LessonDefinition eq = TrainingCatalog.current().lesson(ar.equippedLesson());
-            if (eq != null && eq.isPractical() && ar.wrapUses() <= 0) {
-                return "message.magicnpcs.care.empty";
+            if (eq != null && eq.isPractical()) {
+                hasPractical = true;
+                if (ar.wrapUses() <= 0) {
+                    return "message.magicnpcs.care.empty";
+                }
             }
         }
         HostPolicyHooks.IronsHook ih = HostPolicyHooks.irons().orElse(null);
+        if (ih != null && !hasPractical && (lr.isPresent() || SchoolData.getSchool(mob) != null)
+                && ih.effectiveInstalledSpells(mob).isEmpty()) {
+            return "message.magicnpcs.no_spells";
+        }
         if (ih != null && MagicNpcsConfig.REQUIRE_SPELL_FOCUS.get() && !ih.holdsSpellFocus(mob)) {
             ResourceLocation sc = SchoolData.getSchool(mob);
             if (sc == null || !MagicNpcsConfig.SCHOOLS_SCHOOL_AWARE_FOCUS.get() || !ih.holdsSchoolFocus(mob, sc)) {
@@ -1436,14 +1447,25 @@ public final class TomeService {
         if (mca == null || !mca.isOperational() || !mca.isVerifiedAdultResident(mob)) {
             return "";
         }
+        if (mca.isGuard(mob)) {
+            if (SchoolData.mode(mob) == SchoolData.Mode.MANUAL_DISABLED) {
+                return "message.magicnpcs.guard.paused";
+            }
+            com.otectus.magicnpcs.core.caster.ManagedCasterState st =
+                    com.otectus.magicnpcs.core.caster.ManagedCasterState.peek(mob);
+            if (st != null && st.lastSafetyBlockTick() > Long.MIN_VALUE
+                    && (gameTime(sl) - st.lastSafetyBlockTick()) <= 100L) {
+                return "message.magicnpcs.guard.blocked";
+            }
+        }
         if (mca.moodValue(mob) < MagicNpcsConfig.mcaMinTeachingMood()) {
             return "message.magicnpcs.teacher.low_mood";
         }
         ResourceLocation pers = mca.personalityId(mob);
-        if (new ResourceLocation("mca", "anxious").equals(pers)) {
+        if (ResourceLocation.fromNamespaceAndPath("mca", "anxious").equals(pers)) {
             return "message.magicnpcs.teacher.anxious";
         }
-        if (new ResourceLocation("mca", "upbeat").equals(pers)) {
+        if (ResourceLocation.fromNamespaceAndPath("mca", "upbeat").equals(pers)) {
             return "message.magicnpcs.teacher.upbeat";
         }
         if (mca.isImmediateFamily(sl, mob, player.getUUID())) {
@@ -1592,7 +1614,7 @@ public final class TomeService {
         boolean isGuard = HostPolicyHooks.mca().map(h -> h.isOperational() && h.isGuard(mob)).orElse(false);
         if (!isGuard) return null;
         return HostPolicyHooks.kingdoms()
-                .map(k -> k.checkGuardEditAuthority(player, sl, mob.blockPosition()).settlementId())
+                .map(k -> k.checkGuardEditAuthority(player, sl, mob).settlementId())
                 .orElse(null);
     }
 
@@ -1600,7 +1622,7 @@ public final class TomeService {
         if (expected == null) return true;
         HostPolicyHooks.KingdomsHook kh = HostPolicyHooks.kingdoms().orElse(null);
         if (kh == null) return false;
-        var res = kh.checkGuardEditAuthority(player, sl, mob.blockPosition());
+        var res = kh.checkGuardEditAuthority(player, sl, mob);
         return !res.blocked() && expected.equals(res.settlementId());
     }
 

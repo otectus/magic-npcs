@@ -47,15 +47,18 @@ public final class SpellListCommand {
         };
     }
 
-    /**
-     * "(not mob-friendly)" named a symptom and left the operator nowhere to go. A spell no layer has
-     * spoken for is the one case they can actually fix, so that row says how.
-     */
-    private static String unverifiedHint(SpellInfo spell) {
-        return "U".equals(provenanceLetter(spell.provenance()))
-                ? " — unverified: trust the namespace or add a manifest row "
-                        + "(docs/compat/irons-addons.md)"
-                : "";
+    private static String statusNote(SpellInfo spell) {
+        if (spell.filteredByConfig()) {
+            return " — blocked by spells.spellWhitelist/spellBlacklist [FILTERED_BY_CONFIG]";
+        }
+        if ("U".equals(provenanceLetter(spell.provenance()))) {
+            return " — unverified: add a spell_manifests row or trust its namespace "
+                    + "(docs/compat/irons-addons.md)";
+        }
+        if (!spell.mobFriendly() && spell.capability() != null && !spell.capability().isEmpty()) {
+            return " — unsupported (" + spell.capability().toLowerCase(Locale.ROOT) + ")";
+        }
+        return "";
     }
 
     private static int list(CommandContext<CommandSourceStack> ctx, String filter) {
@@ -74,17 +77,22 @@ public final class SpellListCommand {
 
         src.sendSuccess(() -> Component.literal(
                 matched.size() + " spell(s)" + (needle.isEmpty() ? "" : " matching '" + filter + "'")
-                        + "  (id — provenance · school · rarity · cooldown · cast):")
+                        + "  (id — provenance · capability · school · rarity · cooldown · cast):")
                 .withStyle(ChatFormatting.AQUA), false);
         int shown = Math.min(matched.size(), MAX_ROWS);
         for (int i = 0; i < shown; i++) {
             SpellInfo s = matched.get(i);
-            ChatFormatting idColor = s.mobFriendly() ? ChatFormatting.GREEN : ChatFormatting.GRAY;
-            String detail = String.format(Locale.ROOT, "  —  %s · %s · %s · %dt (%.1fs) · %s%s",
+            ChatFormatting idColor = s.filteredByConfig()
+                    ? ChatFormatting.GOLD
+                    : (s.mobFriendly() ? ChatFormatting.GREEN : ChatFormatting.GRAY);
+            String cap = (s.capability() == null || s.capability().isEmpty())
+                    ? "—" : s.capability().toLowerCase(Locale.ROOT);
+            String detail = String.format(Locale.ROOT, "  —  %s · %s · %s · %s · %dt (%.1fs) · %s%s",
                     provenanceLetter(s.provenance()),
+                    cap,
                     s.school().isEmpty() ? "—" : s.school(), s.rarity().toLowerCase(Locale.ROOT),
                     s.cooldownTicks(), s.cooldownTicks() / 20.0, s.castType().toLowerCase(Locale.ROOT),
-                    unverifiedHint(s));
+                    statusNote(s));
             src.sendSuccess(() -> Component.literal(s.id()).withStyle(idColor)
                     .append(Component.literal(detail).withStyle(ChatFormatting.DARK_GRAY)), false);
         }

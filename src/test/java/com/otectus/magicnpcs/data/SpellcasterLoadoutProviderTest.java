@@ -34,6 +34,6 @@ class SpellcasterLoadoutProviderTest {
         // The Recruits/Guard Villagers examples remain (inert unless that mod is installed).
         assertTrue(loadouts.containsKey("recruit"));
         assertTrue(loadouts.containsKey("guard"));
-        assertTrue(loadouts.get("guard").entityType().equals(new ResourceLocation("guardvillagers", "guard")));
+        assertTrue(loadouts.get("guard").entityType().equals(ResourceLocation.fromNamespaceAndPath("guardvillagers", "guard")));
     }
 }

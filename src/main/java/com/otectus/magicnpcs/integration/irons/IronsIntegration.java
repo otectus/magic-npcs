@@ -7,8 +7,8 @@ import com.otectus.magicnpcs.core.training.ObservationService;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.eventbus.api.IEventBus;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * Wires every Iron's-touching handler. Referenced ONLY from inside the
@@ -51,7 +51,7 @@ public final class IronsIntegration {
             }
         });
         // EntityJoinLevelEvent + LivingTickEvent are FORGE-bus events.
-        MinecraftForge.EVENT_BUS.register(new IronsSpellcasterHandler());
+        NeoForge.EVENT_BUS.register(new IronsSpellcasterHandler());
         MagicNpcs.LOGGER.info("Iron's mob-casting integration wired.");
     }
 }

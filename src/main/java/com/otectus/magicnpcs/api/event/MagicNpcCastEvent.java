@@ -3,22 +3,13 @@ package com.otectus.magicnpcs.api.event;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraftforge.eventbus.api.Cancelable;
-import net.minecraftforge.eventbus.api.Event;
-
+import net.neoforged.bus.api.Event;
+import net.neoforged.bus.api.ICancellableEvent;
 
 /**
- * The lifecycle of one NPC spell cast, announced on {@code MinecraftForge.EVENT_BUS} so any mod — or
+ * The lifecycle of one NPC spell cast, announced on {@code NeoForge.EVENT_BUS} so any mod — or
  * any part of this one that is not Iron's-side — can watch or veto it without importing Iron's
  * Spellbooks, CustomNPCs, or the casting internals.
- *
- * <p>Vanilla and Magic NPCs types only, deliberately: an event another mod is expected to subscribe to
- * must be loadable on an install that has neither of the mods this bridge sits between. The spell is
- * named by its {@link ResourceLocation}, not by an {@code AbstractSpell}.
- *
- * <p>Posted by {@code core.caster.MagicNpcEvents}, which is the single emission point for both this
- * event and the adapter signal that mirrors it — so a listener and a script see the same cast once
- * each, and neither can be the cause of the other.
  */
 public abstract class MagicNpcCastEvent extends Event {
 
@@ -69,12 +60,8 @@ public abstract class MagicNpcCastEvent extends Event {
     /**
      * Fired before anything is spent. Cancelling stops the cast with no mana charged and no cooldown
      * started, and is followed by exactly one {@link Cancelled}.
-     *
-     * <p>{@link Cancelable} is not decoration: without it {@code setCanceled} throws at runtime rather
-     * than compiling to a no-op.
      */
-    @Cancelable
-    public static class Pre extends MagicNpcCastEvent {
+    public static class Pre extends MagicNpcCastEvent implements ICancellableEvent {
 
         private String cancelReason = "a listener cancelled the cast";
 

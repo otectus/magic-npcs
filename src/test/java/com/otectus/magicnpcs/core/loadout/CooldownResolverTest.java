@@ -134,4 +134,13 @@ class CooldownResolverTest {
         assertEquals(2400, CooldownResolver.resolve(null, 2.0, GLOBAL, 1200, FLOOR));
         assertEquals(100, CooldownResolver.resolve(100, null, GLOBAL, 1200, FLOOR));
     }
+
+    /** MN-AUD-007: phase cooldown_multiplier scales explicit, per-spell, and global-multiplied cooldowns. */
+    @Test
+    void phaseMultiplierScalesExplicitAndMultipliedCooldownsAndRespectsFloor() {
+        assertEquals(128, CooldownResolver.resolve(160, null, 1.0, 0.8, 1200, FLOOR));
+        assertEquals(80, CooldownResolver.resolve(null, 0.5, 2.0, 0.8, 200, FLOOR));
+        assertEquals(240, CooldownResolver.resolve(null, null, 1.5, 0.8, 200, FLOOR));
+        assertEquals(FLOOR, CooldownResolver.resolve(24, null, 1.0, 0.5, 200, FLOOR));
+    }
 }

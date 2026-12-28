@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "verified_against": "gtbcs_geomancy_plus 2.0.0 (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "gtbcs_geomancy_plus:chunker": "DIRECT",
+    "gtbcs_geomancy_plus:crystalline_conduit": "DIRECT",
+    "gtbcs_geomancy_plus:dripstone_bolt": "DIRECT",
+    "gtbcs_geomancy_plus:eroding_boulder": "DIRECT",
+    "gtbcs_geomancy_plus:geo_conductor": "DIRECT",
+    "gtbcs_geomancy_plus:petrivise": "DIRECT",
+    "gtbcs_geomancy_plus:pillar_of_the_resounding_earth": "DIRECT",
+    "gtbcs_geomancy_plus:seismic_surf": "DIRECT",
+    "gtbcs_geomancy_plus:solar_beam": "DIRECT",
+    "gtbcs_geomancy_plus:solar_chorus": "DIRECT",
+    "gtbcs_geomancy_plus:solar_storm": "DIRECT",
+    "gtbcs_geomancy_plus:tremor_step": "DIRECT",
+    "gtbcs_geomancy_plus:weeping_wall": "UTILITY_NON_COMBAT"
+  }
+}

@@ -1,6 +1,6 @@
 package com.otectus.magicnpcs.compat;
 
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 /**
  * Whether Easy NPC's optional configuration-UI module is installed.

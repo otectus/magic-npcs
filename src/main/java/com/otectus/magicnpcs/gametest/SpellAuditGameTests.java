@@ -4,8 +4,8 @@ import com.otectus.magicnpcs.compat.IronsCompat;
 import com.otectus.magicnpcs.integration.irons.SpellAuditTests;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraftforge.gametest.GameTestHolder;
-import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * The unattended form of {@code /magicnpcs audit spells}: runs the real command, through the real

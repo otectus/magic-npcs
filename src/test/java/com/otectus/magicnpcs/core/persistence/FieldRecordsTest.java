@@ -21,9 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class FieldRecordsTest {
 
-    private static final ResourceLocation DRESS = new ResourceLocation("magicnpcs", "dress_wounds");
-    private static final ResourceLocation HEAL = new ResourceLocation("irons_spellbooks", "heal");
-    private static final ResourceLocation HOLY = new ResourceLocation("irons_spellbooks", "holy");
+    private static final ResourceLocation DRESS = ResourceLocation.fromNamespaceAndPath("magicnpcs", "dress_wounds");
+    private static final ResourceLocation HEAL = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "heal");
+    private static final ResourceLocation HOLY = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "holy");
 
     @Test
     void roundTripPreservesPlayerActorAndEconomyState() {
@@ -109,9 +109,9 @@ class FieldRecordsTest {
         FieldRecords records = new FieldRecords();
         FieldRecords.EconomyRecord er = records.getOrCreateEconomy(UUID.randomUUID());
         for (int i = 0; i < FieldRecords.MAX_SPELL_DEADLINES; i++) {
-            assertTrue(er.startSpellCooldown(new ResourceLocation("test", "spell_" + i), 100L, 500L));
+            assertTrue(er.startSpellCooldown(ResourceLocation.fromNamespaceAndPath("test", "spell_" + i), 100L, 500L));
         }
-        ResourceLocation novel = new ResourceLocation("test", "overflow");
+        ResourceLocation novel = ResourceLocation.fromNamespaceAndPath("test", "overflow");
         assertTrue(er.isSaturatedForNewSpell(novel, 150L));
         assertFalse(er.startSpellCooldown(novel, 150L, 500L));
         // Once expired at tick 700, pruning frees capacity.
@@ -151,5 +151,55 @@ class FieldRecordsTest {
         assertNull(records.peekActor(vanillaId), "confirmed dead ordinary actor past 24,000t should prune");
         assertNotNull(records.peekActor(mcaId), "MCA dormant history must be retained for verified revival");
         assertNotNull(records.peekActor(mcaQualifiedId), "MCA identity-domain dormant history must be retained for verified revival");
+    }
+
+    /** MN-AUD-009: >64 live EconomyRecords must not starve compaction of dead/unloaded orphan EconomyRecords. */
+    @Test
+    void orphanDeadCasterEconomyRecordsCompactWithoutStarvingBehind64LiveEntries() {
+        FieldRecords records = new FieldRecords();
+        java.util.Set<UUID> loadedMobs = new java.util.HashSet<>();
+        java.util.List<UUID> orphans = new java.util.ArrayList<>();
+
+        for (int i = 0; i < 80; i++) {
+            UUID live = UUID.randomUUID();
+            loadedMobs.add(live);
+            records.getOrCreateEconomy(live).markInitialized(100.0D);
+        }
+        for (int i = 0; i < 80; i++) {
+            UUID orphan = UUID.randomUUID();
+            orphans.add(orphan);
+            FieldRecords.EconomyRecord er = records.getOrCreateEconomy(orphan);
+            er.markInitialized(50.0D);
+            er.startSpellCooldown(HEAL, 100L, 40L);
+        }
+
+        long afterPrune = 100L + 40L + FieldRecords.DEAD_ORDINARY_PRUNE_TICKS + 10L;
+        for (int pass = 0; pass < 4; pass++) {
+            records.compactBatch(afterPrune, loadedMobs::contains);
+        }
+        for (UUID orphan : orphans) {
+            assertNull(records.peekEconomy(orphan), "unloaded expired orphan EconomyRecord must be compacted");
+        }
+        for (UUID live : loadedMobs) {
+            assertNotNull(records.peekEconomy(live), "currently loaded mob EconomyRecord must be retained");
+        }
+    }
+
+    /** MN-AUD-017: latched once=true encounter phases survive FieldRecords NBT save/load and clear cleanly. */
+    @Test
+    void latchedPhasesPersistAcrossSaveLoadAndClearOnReset() {
+        FieldRecords records = new FieldRecords();
+        UUID bossId = UUID.randomUUID();
+        FieldRecords.EconomyRecord er = records.getOrCreateEconomy(bossId);
+        assertTrue(er.addLatchedPhase("enraged"));
+        assertTrue(er.latchedPhasesSnapshot().contains("enraged"));
+
+        FieldRecords loaded = FieldRecords.load(records.save(new CompoundTag()));
+        FieldRecords.EconomyRecord ler = loaded.peekEconomy(bossId);
+        assertNotNull(ler);
+        assertTrue(ler.latchedPhasesSnapshot().contains("enraged"));
+
+        ler.clearLatchedPhases();
+        assertTrue(ler.latchedPhasesSnapshot().isEmpty());
     }
 }

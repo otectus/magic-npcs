@@ -6,7 +6,7 @@ import com.otectus.magicnpcs.core.spell.SpellManifestStore;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 import java.util.HashSet;
 import java.util.Optional;
@@ -43,7 +43,7 @@ public final class ManifestReconciler {
     public static synchronized ManifestReconciliation.Result runOnce() {
         if (cached == null) {
             Set<String> registered = new HashSet<>();
-            for (AbstractSpell spell : SpellRegistry.REGISTRY.get()) {
+            for (AbstractSpell spell : SpellRegistry.REGISTRY) {
                 if (spell == null) {
                     continue;
                 }
@@ -108,7 +108,7 @@ public final class ManifestReconciler {
      */
     public static synchronized void onDatapackReload() {
         invalidateReloadCaches();
-        if (SpellRegistry.REGISTRY.get() != null) {
+        if (SpellRegistry.REGISTRY != null) {
             reconcileDatapackManifests();
         }
     }
@@ -127,11 +127,11 @@ public final class ManifestReconciler {
 
     private static Set<ResourceLocation> collectAllRegisteredSpellIds() {
         Set<ResourceLocation> registered = new HashSet<>();
-        if (SpellRegistry.REGISTRY.get() == null) {
+        if (SpellRegistry.REGISTRY == null) {
             return registered;
         }
         AbstractSpell none = SpellRegistry.none();
-        for (AbstractSpell spell : SpellRegistry.REGISTRY.get()) {
+        for (AbstractSpell spell : SpellRegistry.REGISTRY) {
             if (spell == null || spell == none) {
                 continue;
             }

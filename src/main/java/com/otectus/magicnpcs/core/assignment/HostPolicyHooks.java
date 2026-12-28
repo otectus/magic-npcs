@@ -139,7 +139,42 @@ public final class HostPolicyHooks {
             public static final GuardAuthority ALLOW = new GuardAuthority(false, null, null);
         }
 
+        /**
+         * Read-only snapshot of a player's effective MCA: Kingdoms settlement authority at a position,
+         * backed by {@code dev.otectus.mcakingdoms.api.authority.SettlementAuthorityView}.
+         */
+        record SettlementAuthority(
+                boolean available,
+                boolean settlementFound,
+                UUID settlementId,
+                String settlementName,
+                String actingRole,
+                boolean hasLocalAuthority,
+                boolean hasRealmAuthority,
+                boolean canManageMilitarySites
+        ) {
+            public static final SettlementAuthority UNAVAILABLE =
+                    new SettlementAuthority(false, false, null, "", "NONE", false, false, false);
+            public static final SettlementAuthority NO_SETTLEMENT =
+                    new SettlementAuthority(true, false, null, "", "NONE", false, false, false);
+        }
+
         GuardAuthority checkGuardEditAuthority(ServerPlayer player, ServerLevel level, BlockPos pos);
+
+        /** Entity-aware guard edit authority check (prefers home settlement over transient position). */
+        default GuardAuthority checkGuardEditAuthority(ServerPlayer player, ServerLevel level, Mob guard) {
+            return checkGuardEditAuthority(player, level, guard == null ? BlockPos.ZERO : guard.blockPosition());
+        }
+
+        /** Query full read-only settlement authority for role-appropriate mage commissioning (1.0.0). */
+        default SettlementAuthority queryAuthority(ServerPlayer player, ServerLevel level, BlockPos pos) {
+            return SettlementAuthority.UNAVAILABLE;
+        }
+
+        /** Entity-aware settlement authority query (prefers home settlement over transient position). */
+        default SettlementAuthority queryAuthority(ServerPlayer player, ServerLevel level, Mob subject) {
+            return queryAuthority(player, level, subject == null ? BlockPos.ZERO : subject.blockPosition());
+        }
     }
 
     /** MCA: Activities mutual participation bridge (SE-011 / XM-007). */

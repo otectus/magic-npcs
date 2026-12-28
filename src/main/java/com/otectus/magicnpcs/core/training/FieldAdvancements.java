@@ -2,7 +2,7 @@ package com.otectus.magicnpcs.core.training;
 
 import com.otectus.magicnpcs.MagicNpcs;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
-import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -14,19 +14,15 @@ import java.util.UUID;
 
 /**
  * Server-owned advancement grants for the six field advancement nodes (§10 R15).
- *
- * <p>Uses vanilla {@code minecraft:impossible} criterion named {@code "done"} for the five
- * non-root nodes. When an advancement is absent (for example {@code field/learn} and
- * {@code field/defend} omitted without Iron's), awarding is a clean no-op.
  */
 public final class FieldAdvancements {
 
-    public static final ResourceLocation ROOT = new ResourceLocation(MagicNpcs.MODID, "field/root");
-    public static final ResourceLocation SUPPLY = new ResourceLocation(MagicNpcs.MODID, "field/supply");
-    public static final ResourceLocation LEARN = new ResourceLocation(MagicNpcs.MODID, "field/learn");
-    public static final ResourceLocation TEACH = new ResourceLocation(MagicNpcs.MODID, "field/teach");
-    public static final ResourceLocation RESCUE = new ResourceLocation(MagicNpcs.MODID, "field/rescue");
-    public static final ResourceLocation DEFEND = new ResourceLocation(MagicNpcs.MODID, "field/defend");
+    public static final ResourceLocation ROOT = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "field/root");
+    public static final ResourceLocation SUPPLY = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "field/supply");
+    public static final ResourceLocation LEARN = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "field/learn");
+    public static final ResourceLocation TEACH = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "field/teach");
+    public static final ResourceLocation RESCUE = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "field/rescue");
+    public static final ResourceLocation DEFEND = ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "field/defend");
 
     private static final String CRITERION = "done";
     private static final double WITNESS_RANGE_SQR = 16.0D * 16.0D;
@@ -38,7 +34,7 @@ public final class FieldAdvancements {
         if (player == null || advancementId == null || player.getServer() == null) {
             return false;
         }
-        Advancement adv = player.getServer().getAdvancements().getAdvancement(advancementId);
+        AdvancementHolder adv = player.getServer().getAdvancements().get(advancementId);
         if (adv == null) {
             return false;
         }

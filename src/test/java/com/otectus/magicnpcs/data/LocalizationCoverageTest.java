@@ -8,7 +8,7 @@ import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.training.LessonAction;
 import com.otectus.magicnpcs.core.training.LessonDefinition;
 import com.otectus.magicnpcs.core.training.ResidentRole;
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -100,7 +100,7 @@ class LocalizationCoverageTest {
     private static void collectSpecTranslationKeys(UnmodifiableConfig spec, Set<String> out) {
         for (Map.Entry<String, Object> entry : spec.valueMap().entrySet()) {
             Object val = entry.getValue();
-            if (val instanceof ForgeConfigSpec.ValueSpec vs) {
+            if (val instanceof ModConfigSpec.ValueSpec vs) {
                 String key = vs.getTranslationKey();
                 if (key != null && !key.isBlank()) {
                     out.add(key);

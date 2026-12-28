@@ -1,13 +1,17 @@
 package com.otectus.magicnpcs.network;
 
+import com.otectus.magicnpcs.MagicNpcs;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Discriminator 2 (S2C): Authoritative response to a {@link TomeActionPacket}, carrying updated
+ * S2C payload: Authoritative response to a {@link TomeActionPacket}, carrying updated
  * revision/DTO, close flag, feedback message key + args, or local progress countdown end tick.
  */
 public record TomeResultPacket(
@@ -22,11 +26,23 @@ public record TomeResultPacket(
         boolean closeScreen,
         TomeProtocol.TomeDto updatedDto,
         long progressEndTick
-) {
+) implements CustomPacketPayload {
+
+    public static final Type<TomeResultPacket> TYPE =
+            new Type<>(ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "tome_result"));
+
+    public static final StreamCodec<FriendlyByteBuf, TomeResultPacket> STREAM_CODEC =
+            StreamCodec.ofMember(TomeResultPacket::encode, TomeResultPacket::decode);
+
     public TomeResultPacket {
         messageKey = TomeProtocol.clampChars(messageKey == null ? "" : messageKey, TomeProtocol.MAX_KEY_CHARS);
         messageArgs = messageArgs == null ? List.of()
                 : List.copyOf(messageArgs.subList(0, Math.min(messageArgs.size(), TomeProtocol.MAX_REASON_ARGS)));
+    }
+
+    @Override
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 
     public void encode(FriendlyByteBuf buf) {

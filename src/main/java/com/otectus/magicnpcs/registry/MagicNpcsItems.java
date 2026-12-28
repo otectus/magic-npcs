@@ -6,23 +6,22 @@ import com.otectus.magicnpcs.item.SchoolTomeItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.ForgeRegistries;
-import net.minecraftforge.registries.RegistryObject;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.registries.DeferredItem;
+import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
  * Unconditional vanilla-only item registry ({@code magicnpcs:school_tome} and
  * {@code magicnpcs:field_wrap}), both placed in Tools &amp; Utilities (R06, R15).
  */
 public final class MagicNpcsItems {
-    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MagicNpcs.MODID);
+    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MagicNpcs.MODID);
 
-    public static final RegistryObject<Item> SCHOOL_TOME = ITEMS.register("school_tome",
+    public static final DeferredItem<Item> SCHOOL_TOME = ITEMS.register("school_tome",
             () -> new SchoolTomeItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
 
-    public static final RegistryObject<Item> FIELD_WRAP = ITEMS.register("field_wrap",
+    public static final DeferredItem<Item> FIELD_WRAP = ITEMS.register("field_wrap",
             () -> new FieldWrapItem(new Item.Properties().stacksTo(64)));
 
     private MagicNpcsItems() {}

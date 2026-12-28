@@ -2,10 +2,10 @@ package com.otectus.magicnpcs.api.event;
 
 import com.otectus.magicnpcs.core.SchoolData;
 import net.minecraft.world.entity.Entity;
-import net.minecraftforge.eventbus.api.Event;
+import net.neoforged.bus.api.Event;
 
 /**
- * An entity's magic school assignment changed, announced on {@code MinecraftForge.EVENT_BUS} once per
+ * An entity's magic school assignment changed, announced on {@code NeoForge.EVENT_BUS} once per
  * mutation — not once per write. Posted from the {@link SchoolData} writers themselves, which is the
  * only choke point every path (Tome, command, automatic roll, script) actually passes through.
  *

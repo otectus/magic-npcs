@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WeightedItemPickTest {
 
     @SuppressWarnings("deprecation")
-    private static final ResourceLocation HEAVY = new ResourceLocation("irons_spellbooks", "pyrium_staff");
+    private static final ResourceLocation HEAVY = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "pyrium_staff");
     @SuppressWarnings("deprecation")
-    private static final ResourceLocation LIGHT = new ResourceLocation("irons_spellbooks", "graybeard_staff");
+    private static final ResourceLocation LIGHT = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "graybeard_staff");
 
     @Test
     void emptyListReturnsNull() {

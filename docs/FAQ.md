@@ -2,14 +2,14 @@
 
 ## Installation and dependencies
 
-**Magic NPCs loaded, but no `/magicnpcs` commands exist and nothing casts.**
-Magic NPCs soft-depends on **Iron's Spells 'n Spellbooks** so it never crashes when Iron's is absent. Install Iron's Spells 'n Spellbooks (`1.20.1-3.15.x`–`1.20.1-3.16.x`) along with **GeckoLib**, **Curios API**, **PlayerAnimator**, and (for 3.16.x) **Iron's Lib** (`irons_lib`).
+**Magic NPCs loaded, but spellcasting and `/magicnpcs why` / `validate` / `school` are missing.**
+Magic NPCs soft-depends on **Iron's Spells 'n Spellbooks** so standalone worlds never crash when Iron's is absent. Without Iron's, the **School Tome**, **Field Wraps**, practical field care (*First aid*, *Stop, drop and roll*), and neutral commands (`/magicnpcs`, `/magicnpcs help`, `/magicnpcs training ...`, `/magicnpcs trace ...`) still work, while Iron's spellcasting commands stay dormant. To enable spellcasting, install **Iron's Spells 'n Spellbooks** (`1.21.1-3.15.0`–`1.21.1-3.16.5`) along with **GeckoLib**, **Curios API**, **PlayerAnimator**, and (for Iron's `3.16.2+`) **Iron's Lib** (`irons_lib`).
 
 **Does Magic NPCs need to be installed on both client and server?**
-Yes. Both sides register the `magicnpcs:school_tome` item and recipes, and `magicnpcs-server.toml` syncs from the server to connecting clients.
+Yes. Both sides register `magicnpcs:school_tome`, `magicnpcs:field_wrap`, crafting recipes, and the `magicnpcs:tome` network protocol (`v1`), and `magicnpcs-server.toml` syncs from the server to connecting clients.
 
 **Where do my config edits go? I edited `config/magicnpcs-server.toml` and nothing changed.**
-Server settings do not live in `config/`. They live per world at `saves/<world>/serverconfig/magicnpcs-server.toml` (single-player) or `<level-name>/serverconfig/magicnpcs-server.toml` (dedicated server). Only `magicnpcs-common.toml` lives in `config/`. Put shared server defaults for new worlds in `defaultconfigs/magicnpcs-server.toml`.
+Server gameplay settings do not live in `config/`. They live per world at `saves/<world>/serverconfig/magicnpcs-server.toml` (single-player) or `<level-name>/serverconfig/magicnpcs-server.toml` (dedicated server). Only `config/magicnpcs-common.toml` (installation-wide toggles) and `config/magicnpcs-client.toml` (client Tome UI preferences) live in `config/`. Put shared server defaults for new worlds in `defaultconfigs/magicnpcs-server.toml`.
 
 ## Vanilla mobs, villagers, and NPCs
 
@@ -18,8 +18,8 @@ Vanilla hostile mobs do not cast out of the box. You must opt them in with a dat
 
 **My datapack loadout isn't showing up in `/magicnpcs validate` at all.**
 Check three things:
-1. Your pack has a valid `pack.mcmeta` with `"pack_format": 15`.
-2. The folder is named `spellcasters` (plural) directly under `data/<namespace>/spellcasters/*.json`.
+1. Your pack has a valid `pack.mcmeta` with `"pack_format": 48`.
+2. The folder is named `spellcasters` (plural) directly under `data/<namespace>/spellcasters/*.json` (Magic NPCs' `spellcasters/`, `spell_manifests/`, `field_lessons/`, and `resident_roles/` stay plural on 1.21.1, while vanilla 1.21.1 folders use singular names like `tags/item/` and `recipe/`).
 3. `/datapack list` shows your datapack enabled. If Magic NPCs never receives the file from Minecraft's resource manager, `validate` cannot list it.
 
 **Why did `/magicnpcs validate` say `SKIPPED (mod absent)`?**
@@ -28,16 +28,20 @@ That is informational, not an error. The file targets an entity type, profession
 **My Cleric villager has a Holy school, why won't it shoot spells at zombies?**
 Vanilla villagers have no combat targeting AI — not even during raids. A magic villager only uses `support` spells (such as `heal`) unless another mod grants it combat targeting or you enable `schools.villagers.selfDefense = true` in `magicnpcs-server.toml`.
 
-**How do I stop a single NPC from casting, or undo a School Tome click?**
-Sneak-right-click the NPC with a **School Tome** until it cycles past the last school into `stopped casting` (`MANUAL_DISABLED`), or run `/magicnpcs school clear <targets>`. To hand an NPC back to automatic datapack/school assignment, run `/magicnpcs school auto <targets>`.
+**How do I stop a single NPC from casting, or undo a School Tome assignment?**
+Right-click (or sneak-right-click) the NPC with a **School Tome**, choose **Stop casting** (sets `MANUAL_DISABLED`) or **Use default** (restores automatic datapack/school resolution), and click **Confirm**. Operators can also run `/magicnpcs school clear <targets>` or `/magicnpcs school auto <targets>`.
 
 ## Casting behavior and spells
 
 **My mob casts `magic_missile`, why are `fireball` or add-on spells skipped?**
 - Check `/magicnpcs validate` and `/magicnpcs why <targets>`.
-- If the spell belongs to an Iron's add-on, it starts `UNVERIFIED` and is skipped unless declared in a spell manifest (`data/<ns>/spell_manifests/*.json`), `spells.capabilityOverrides`, `spells.trustedNamespaces`, or `spells.allowUnverifiedSpells = true`. See [Iron's add-ons guide](compat/irons-addons.md).
+- Magic NPCs 1.0.0 ships built-in audited tables for **401 spells across 12 popular Iron's add-ons** (383 supported + 18 explicit refusals). Spells from *unlisted* add-ons (or newly added spells) start `UNVERIFIED` and are skipped unless declared in a datapack spell manifest (`data/<ns>/spell_manifests/*.json`), `spells.capabilityOverrides`, `spells.trustedNamespaces`, or `spells.allowUnverifiedSpells = true`. See [Iron's add-ons guide](compat/irons-addons.md).
 - If `/magicnpcs why` reports `[FRIENDLY_FIRE]`, an ally, owner, villager, iron golem, or tamed pet is inside `safety_radius`.
 - If a spell is marked `UNSUPPORTED` (such as `teleport`, `recall`, `burning_dash`, `spectral_hammer`, `touch_dig`), Iron's requires player/internal casting hooks that foreign mobs cannot supply.
+- If `/magicnpcs validate` or `/magicnpcs why` reports `[INVALID_SUPPORT_ROLE]`, an offensive spell or excluded hazard (`shield`, `fang_ward`, `ice_block`, `frost_step`) was placed under `"role": "support"`. For low-HP attacks, keep `"role": "attack"` and add `"condition": { "self_hp_below": 0.5 }` or declarative `"phases"`.
+
+**My boss has many spells and cycles through different spells too fast.**
+Individual spell `cooldown` values only pause *that same spell*. Set `"global_cast_cooldown": 40` (2 seconds) on the loadout or encounter phase — or raise `balance.globalCastCooldownTicks` in `magicnpcs-server.toml` — to enforce a shared recovery pause between *any two casts* by the same caster.
 
 **I set `"windup": 0`, why does `gravity_fissure` or `root` still take time to charge?**
 `windup` only controls Magic NPCs' pre-cast aim delay before Iron's starts casting. To shorten or lengthen Iron's native `LONG`/`CONTINUOUS` charge time, set `"cast_time"` (absolute ticks) or `"cast_time_multiplier"` (for example `0.5`) on that spell entry.
@@ -64,4 +68,4 @@ When opening an issue, run these commands in-game and attach their output along 
 /magicnpcs why @e[type=minecraft:skeleton,sort=nearest,limit=1]
 ```
 
-Replace the `@e[...]` selector with the specific mob having trouble, and include your datapack JSON if the issue involves a custom loadout or spell manifest.
+Replace the `@e[...]` selector with the specific mob having trouble, and include your datapack JSON if the issue involves a custom loadout or spell manifest. For standalone (no Iron's) issues, attach `/magicnpcs training stats` and `/magicnpcs training validate`.

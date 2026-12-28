@@ -19,6 +19,7 @@ import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.scores.Team;
@@ -483,9 +484,10 @@ public final class RecipientEligibility {
         return lastHurt > 0 && (entity.tickCount - lastHurt) < windowTicks;
     }
 
-    private static boolean isStandingInFireBlock(LivingEntity entity) {
+    public static boolean isStandingInFireBlock(LivingEntity entity) {
         var state = entity.level().getBlockState(entity.blockPosition());
-        return state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)
+        return state.is(BlockTags.FIRE)
+                || state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)
                 || state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE)
                 || state.is(Blocks.MAGMA_BLOCK) || state.is(Blocks.LAVA);
     }

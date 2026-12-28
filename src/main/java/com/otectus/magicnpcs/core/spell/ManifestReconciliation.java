@@ -131,7 +131,7 @@ public final class ManifestReconciliation {
         Set<ResourceLocation> registered = registeredSpells == null ? Set.of() : registeredSpells;
         TreeSet<ResourceLocation> absentAll = new TreeSet<>(ResourceLocation::compareTo);
         TreeMap<ResourceLocation, TreeSet<ResourceLocation>> bySource = new TreeMap<>(ResourceLocation::compareTo);
-        ResourceLocation unknownSource = new ResourceLocation("magicnpcs", "unknown");
+        ResourceLocation unknownSource = ResourceLocation.fromNamespaceAndPath("magicnpcs", "unknown");
 
         int total = 0;
         int present = 0;

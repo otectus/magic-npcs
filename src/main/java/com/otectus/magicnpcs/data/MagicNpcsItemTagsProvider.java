@@ -9,7 +9,7 @@ import net.minecraft.data.tags.TagsProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
-import net.minecraftforge.common.data.ExistingFileHelper;
+import net.neoforged.neoforge.common.data.ExistingFileHelper;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -22,9 +22,9 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class MagicNpcsItemTagsProvider extends ItemTagsProvider {
     private static final TagKey<Item> SPELL_FOCUSES =
-            TagKey.create(Registries.ITEM, new ResourceLocation(MagicNpcs.MODID, "spell_focuses"));
+            TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(MagicNpcs.MODID, "spell_focuses"));
     private static final ResourceLocation IRONS_SCHOOL_FOCUS =
-            new ResourceLocation("irons_spellbooks", "school_focus");
+            ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "school_focus");
 
     public MagicNpcsItemTagsProvider(PackOutput output, CompletableFuture<HolderLookup.Provider> lookup,
                                      ExistingFileHelper existingFileHelper) {

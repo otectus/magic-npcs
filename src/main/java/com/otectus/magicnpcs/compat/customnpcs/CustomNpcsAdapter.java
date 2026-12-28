@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class CustomNpcsAdapter implements NpcAdapter {
 
     /** This adapter's framework id, and the namespace its traits are published under. */
-    private static final ResourceLocation FRAMEWORK_ID = new ResourceLocation("customnpcs", "npc");
+    private static final ResourceLocation FRAMEWORK_ID = ResourceLocation.fromNamespaceAndPath("customnpcs", "npc");
 
     /** {@code IFaction.playerStatus}: 1 friendly, 0 neutral, -1 hostile. Only friendly is protective. */
     private static final int FRIENDLY = 1;
@@ -71,7 +71,7 @@ public final class CustomNpcsAdapter implements NpcAdapter {
         if (!isActive() || !MagicNpcsConfig.customNpcsBridgeEnabled()) {
             return false;
         }
-        if (!(mob.level() instanceof ServerLevel) || !mob.isAddedToWorld()) {
+        if (!(mob.level() instanceof ServerLevel) || !mob.isAddedToLevel()) {
             return false;
         }
         // getIEntity returns the NPC's own long-lived wrapper (a field on the entity), not a fresh
@@ -151,17 +151,17 @@ public final class CustomNpcsAdapter implements NpcAdapter {
         }
         IFaction faction = npc.getFaction();
         if (faction != null) {
-            out.add(new ResourceLocation("customnpcs", "faction/" + faction.getId()));
+            out.add(ResourceLocation.fromNamespaceAndPath("customnpcs", "faction/" + faction.getId()));
         }
         return out;
     }
 
     // --- relationships ------------------------------------------------------------------------------
 
-    /** Allies exist only while {@code respectFactions} is on; with it off there is nothing to consult. */
+    /** Always true so owner protection holds even when {@code respectFactions} is off. */
     @Override
     public boolean tracksAllies() {
-        return MagicNpcsConfig.customNpcsRespectFactions();
+        return true;
     }
 
     /**
