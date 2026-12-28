@@ -5,11 +5,14 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.SpellDiagnostic;
+import com.otectus.magicnpcs.core.caster.CastIntent;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.RecipientPolicy;
 import com.otectus.magicnpcs.core.loadout.CooldownResolver;
 import com.otectus.magicnpcs.core.loadout.LoadoutCatalog;
 import com.otectus.magicnpcs.core.loadout.LoadoutEntry;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
+import com.otectus.magicnpcs.core.loadout.LoadoutPhase;
 import com.otectus.magicnpcs.core.loadout.LoadoutProblem;
 import com.otectus.magicnpcs.core.loadout.LoadoutRecord;
 import com.otectus.magicnpcs.core.loadout.LoadoutResolution;
@@ -55,6 +58,8 @@ public final class LoadoutCommand {
 
     /** Cap the per-record problem list so one bad file cannot flood a player's chat. */
     private static final int MAX_PROBLEM_ROWS = 12;
+    /** Cap individual spell validation rows so large packs stay readable; grouped counts always print. */
+    private static final int MAX_SPELL_ISSUE_ROWS = 20;
 
     private LoadoutCommand() {}
 
@@ -127,7 +132,10 @@ public final class LoadoutCommand {
             // peek(), not resolve(): this command is documented as read-only, and 0.5.0's resolve()
             // wrote entity NBT and consumed the mob's RNG when a pool had more than one member (B5).
             LoadoutResolution resolution = LoadoutManager.peek(mob);
-            SpellcasterLoadout desired = resolution.loadout();
+            SpellcasterLoadout rawDesired = resolution.loadout();
+            SpellcasterLoadout effectiveDesired = rawDesired == null
+                    ? null : com.otectus.magicnpcs.integration.irons.ResolvedPlanFactory.preview(mob).plan().loadout();
+            SpellcasterLoadout desired = effectiveDesired != null ? effectiveDesired : rawDesired;
             NpcSpellAttackGoal goal = IronsSpellcasterHandler.findSpellGoal(mob);
             SpellcasterLoadout installed = goal == null ? null : goal.loadout();
 
@@ -247,7 +255,24 @@ public final class LoadoutCommand {
                             ? "  native_attack=" + loadout.nativeAttack().jsonValue() : "")
                     + (loadout.goalPriority() != null ? "  goal_priority=" + loadout.goalPriority() : "")
                     + (loadout.casterChance() != null ? "  caster_chance=" + loadout.casterChance() : "")
+                    + (loadout.globalCastCooldownTicks() != null
+                            ? "  global_cast_cooldown=" + loadout.globalCastCooldownTicks() + "t" : "")
                     + "  pool_weight=" + loadout.poolWeight()).withStyle(ChatFormatting.GOLD), false);
+            if (!loadout.phases().isEmpty()) {
+                StringBuilder pb = new StringBuilder("  phases: ");
+                for (int i = 0; i < loadout.phases().size(); i++) {
+                    LoadoutPhase p = loadout.phases().get(i);
+                    if (i > 0) pb.append(", ");
+                    pb.append(p.id()).append("(p").append(p.priority());
+                    if (p.once()) pb.append(",once");
+                    if (p.hysteresis() > 0.0D) pb.append(String.format(Locale.ROOT, ",hyst=%.2f", p.hysteresis()));
+                    if (p.cooldownMultiplier() != null) pb.append(",cdx=").append(p.cooldownMultiplier());
+                    if (p.globalCastCooldownTicks() != null) pb.append(",gcd=").append(p.globalCastCooldownTicks()).append('t');
+                    pb.append(')');
+                }
+                final String phaseSummary = pb.toString();
+                src.sendSuccess(() -> Component.literal(phaseSummary).withStyle(ChatFormatting.DARK_AQUA), false);
+            }
             for (LoadoutEntry spell : loadout.spells()) {
                 printSpellRow(src, spell, null, null);
             }
@@ -406,10 +431,11 @@ public final class LoadoutCommand {
     private static int[] validateSpells(CommandSourceStack src, LoadoutCatalog catalog) {
         int fatalIssues = 0;
         int warnIssues = 0;
-        // Counts by provenance, plus how many entries the whitelist excludes: a non-empty whitelist
-        // without a namespace wildcard silently cancels spells.trustedNamespaces, and that has to be
-        // visible here rather than only as "the mob never casts".
+        int printedIssues = 0;
+        int suppressedIssues = 0;
+        // Counts by provenance, plus how many entries the whitelist excludes and grouped issue buckets.
         Map<String, Integer> byProvenance = new LinkedHashMap<>();
+        Map<String, Integer> issueBuckets = new LinkedHashMap<>();
         int filtered = 0;
         for (LoadoutRecord record : catalog.records()) {
             if (record.status() != LoadoutRecord.Status.ACTIVE || record.loadout() == null) {
@@ -430,21 +456,44 @@ public final class LoadoutCommand {
                 if (d.exists() && !MagicNpcsConfig.isAllowed(d.id())) {
                     filtered++;
                 }
-                String problem = spellProblem(d, spell);
-                if (problem == null) {
+                SpellIssue issue = spellIssue(d, spell);
+                if (issue == null) {
                     continue;
                 }
-                boolean fatal = !d.exists() || !d.enabled() || !d.willCast();
-                if (fatal) {
+                issueBuckets.merge(issue.code(), 1, Integer::sum);
+                if (issue.fatal()) {
                     fatalIssues++;
                 } else {
                     warnIssues++;
                 }
-                src.sendSuccess(() -> Component.literal((fatal ? "ERROR " : "WARN  ")
-                                + record.resourceId() + " (pack " + record.packId() + ") /spells: "
-                                + spell.spell() + " — " + problem)
-                        .withStyle(fatal ? ChatFormatting.RED : ChatFormatting.YELLOW), false);
+                if (printedIssues < MAX_SPELL_ISSUE_ROWS) {
+                    printedIssues++;
+                    final boolean fatal = issue.fatal();
+                    final String message = issue.message();
+                    src.sendSuccess(() -> Component.literal((fatal ? "ERROR " : "WARN  ")
+                                    + record.resourceId() + " (pack " + record.packId() + ") /spells: "
+                                    + spell.spell() + " — " + message)
+                            .withStyle(fatal ? ChatFormatting.RED : ChatFormatting.YELLOW), false);
+                } else {
+                    suppressedIssues++;
+                }
             }
+        }
+        if (suppressedIssues > 0) {
+            final int hidden = suppressedIssues;
+            src.sendSuccess(() -> Component.literal("… " + hidden
+                            + " additional spell validation row(s) omitted; grouped summary below")
+                    .withStyle(ChatFormatting.DARK_GRAY), false);
+        }
+        if (!issueBuckets.isEmpty()) {
+            StringBuilder grouped = new StringBuilder("Spell issue summary: ");
+            boolean first = true;
+            for (Map.Entry<String, Integer> e : issueBuckets.entrySet()) {
+                grouped.append(first ? "" : ", ").append(e.getValue()).append("× ").append(e.getKey());
+                first = false;
+            }
+            final String groupedText = grouped.toString();
+            src.sendSuccess(() -> Component.literal(groupedText).withStyle(ChatFormatting.GOLD), false);
         }
         StringBuilder summary = new StringBuilder("Spell support: ");
         if (byProvenance.isEmpty()) {
@@ -466,41 +515,78 @@ public final class LoadoutCommand {
         return new int[] {fatalIssues, warnIssues};
     }
 
-    /** @return a short problem string for a loadout spell, or {@code null} if it looks fine. */
-    private static String spellProblem(SpellDiagnostic d, LoadoutEntry spell) {
+    private record SpellIssue(String code, boolean fatal, String message) {}
+
+    /** @return a structured validation issue for a loadout spell, or {@code null} if it looks fine. */
+    private static SpellIssue spellIssue(SpellDiagnostic d, LoadoutEntry spell) {
         if (!d.exists()) {
-            return "unknown spell id (run /magicnpcs spells)"
-                    + (d.fix() != null ? " — " + d.fix() : "");
+            return new SpellIssue("UNKNOWN_SPELL", true, "unknown spell id (run /magicnpcs spells)"
+                    + (d.fix() != null ? " — " + d.fix() : ""));
         }
         if (!d.enabled()) {
-            return "spell is disabled in Iron's config";
+            return new SpellIssue("DISABLED_IN_IRONS", true, "spell is disabled in Iron's config");
         }
         if (!d.willCast()) {
-            return (d.unverified() ? "UNVERIFIED (" + d.provenance() + ") for mob casting: "
-                    : "not castable by a mob: ")
-                    + d.unsupportedReason() + (d.fix() != null ? " — " + d.fix() : "");
+            return new SpellIssue(d.unverified() ? "UNVERIFIED" : "UNSUPPORTED", true,
+                    (d.unverified() ? "UNVERIFIED (" + d.provenance() + ") for mob casting: "
+                            : "not castable by a mob: ")
+                            + d.unsupportedReason() + (d.fix() != null ? " — " + d.fix() : ""));
         }
-        if (d.namespaceTrusted()) {
-            return "namespace-trusted, not verified: CORRIDOR friendly-fire geometry and no cast-data "
-                    + "guarantee; add it to a spell manifest to silence this [NAMESPACE_TRUSTED]";
+        if (!MagicNpcsConfig.isAllowed(d.id())) {
+            return new SpellIssue("FILTERED_BY_CONFIG", false,
+                    "excluded by spells.spellBlacklist or spells.spellWhitelist [FILTERED_BY_CONFIG]");
         }
-        if (d.requiresTarget() && spell.role() == LoadoutEntry.Role.SUPPORT) {
-            return "needs a target but is a SUPPORT (self-cast) spell — set role=attack";
+        ResourceLocation canonId = ResourceLocation.tryParse(d.id());
+        if (canonId == null) {
+            canonId = spell.spell();
+        }
+        CastIntent resolvedIntent = RecipientPolicy.resolveIntent(canonId, spell.role(), spell.recipient());
+        if (spell.role() == LoadoutEntry.Role.SUPPORT && resolvedIntent == null) {
+            RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(canonId);
+            String advice;
+            if (RecipientPolicy.isHazardExcluded(canonId)) {
+                advice = "excluded from passive support (" + rule.note()
+                        + ") — replace with a verified self/ally support spell such as "
+                        + "irons_spellbooks:oakskin, evasion, heartstop, or heal [INVALID_SUPPORT_ROLE]";
+            } else if (spell.recipient() != null) {
+                advice = "recipient=\"" + spell.recipient().name().toLowerCase(Locale.ROOT)
+                        + "\" is incompatible with its support recipient policy (" + rule.note()
+                        + ") [INVALID_SUPPORT_ROLE]";
+            } else {
+                advice = "not a verified self/ally support spell — offensive spells cannot use role=\"support\". "
+                        + "For a half-health attack phase, change to \"role\": \"attack\" with "
+                        + "\"condition\": { \"self_hp_below\": 0.5 } (see docs/CASTING_AND_COMBAT.md) "
+                        + "[INVALID_SUPPORT_ROLE]";
+            }
+            return new SpellIssue("INVALID_SUPPORT_ROLE", true, advice);
+        }
+        if (d.requiresTarget() && spell.role() == LoadoutEntry.Role.SUPPORT
+                && resolvedIntent != CastIntent.ALLY) {
+            return new SpellIssue("INVALID_SUPPORT_ROLE", true,
+                    "needs a target entity and cannot self-cast under role=support — set role=\"attack\" "
+                            + "(or use an ally-verified support spell) [INVALID_SUPPORT_ROLE]");
         }
         if (spell.minRange() > spell.maxRange()) {
-            return String.format(Locale.ROOT,
+            return new SpellIssue("BAD_RANGE", false, String.format(Locale.ROOT,
                     "min_range=%.1f is greater than max_range=%.1f — no distance can ever satisfy both, "
                             + "so this spell is never selectable",
-                    spell.minRange(), spell.maxRange());
+                    spell.minRange(), spell.maxRange()));
         }
         if ((spell.castTimeTicks() != null || spell.castTimeMultiplier() != null)
                 && ("INSTANT".equals(d.castType()) || "NONE".equals(d.castType()))) {
-            return "cast_time and cast_time_multiplier are ignored because " + spell.spell()
-                    + " is " + d.castType() + " [CAST_TIME_IGNORED]";
+            return new SpellIssue("CAST_TIME_IGNORED", false,
+                    "cast_time and cast_time_multiplier are ignored because " + spell.spell()
+                            + " is " + d.castType() + " [CAST_TIME_IGNORED]");
         }
         if ("GROUND_AOE_FORWARD".equals(d.category()) && spell.maxRange() > 8.0) {
-            return String.format(Locale.ROOT, "forward ground-AoE with max_range=%.1f — recommend ≤5.0 "
-                    + "(it lands in front of the caster, not at the target)", spell.maxRange());
+            return new SpellIssue("GROUND_AOE_RANGE", false, String.format(Locale.ROOT,
+                    "forward ground-AoE with max_range=%.1f — recommend ≤5.0 "
+                            + "(it lands in front of the caster, not at the target)", spell.maxRange()));
+        }
+        if (d.namespaceTrusted()) {
+            return new SpellIssue("NAMESPACE_TRUSTED", false,
+                    "namespace-trusted, not verified: CORRIDOR friendly-fire geometry and no cast-data "
+                            + "guarantee; add it to a spell manifest to silence this [NAMESPACE_TRUSTED]");
         }
         return null;
     }
@@ -510,11 +596,16 @@ public final class LoadoutCommand {
     /** Print one spell row: the loadout fields, then its resolved Iron's diagnostic + any skip reason. */
     private static void printSpellRow(CommandSourceStack src, LoadoutEntry spell, LivingEntity target, Mob mob) {
         SpellDiagnostic d = IronsBridge.diagnose(spell.spell().toString());
+        NpcSpellAttackGoal liveGoal = mob == null ? null : IronsSpellcasterHandler.findSpellGoal(mob);
+        LoadoutPhase activePhase = liveGoal == null ? null : liveGoal.activePhase();
+        Double phaseMult = activePhase == null ? null : activePhase.cooldownMultiplier();
         int cooldown = CooldownResolver.resolve(spell.cooldownTicks(), spell.cooldownMultiplier(),
-                MagicNpcsConfig.COOLDOWN_MULTIPLIER.get(), d.baseCooldownTicks(),
+                MagicNpcsConfig.COOLDOWN_MULTIPLIER.get(), phaseMult, d.baseCooldownTicks(),
                 MagicNpcsConfig.MIN_COOLDOWN_TICKS.get());
-        String head = String.format(Locale.ROOT, "  %s  lvl%d · %s · w%d · %s · safety %.1f%s",
-                spell.spell(), spell.level(), spell.role().name().toLowerCase(Locale.ROOT), spell.weight(),
+        String head = String.format(Locale.ROOT, "  %s  lvl%d · %s%s · w%d · %s · safety %.1f%s",
+                spell.spell(), spell.level(), spell.role().name().toLowerCase(Locale.ROOT),
+                spell.phase() != null ? " · phase=" + spell.phase() : "",
+                spell.weight(),
                 describeRange(spell), spell.safetyRadius(),
                 spell.requireHeldItem() ? " · needs-held-item" : "");
         // Cast-time overrides are printed only when the author set one, so a loadout on Iron's own
@@ -522,15 +613,18 @@ public final class LoadoutCommand {
         String castTime = spell.castTimeTicks() != null ? " · cast_time=" + spell.castTimeTicks() + "t" : "";
         String castTimeMult = spell.castTimeMultiplier() != null
                 ? " · cast_time_multiplier=" + spell.castTimeMultiplier() + "x" : "";
-        String detail = String.format(Locale.ROOT, "      %s · %s · %s · cd %dt%s%s%s%s",
+        String detail = String.format(Locale.ROOT, "      %s · %s · %s (%s) · cd %dt%s%s%s%s",
                 d.exists() ? d.category().toLowerCase(Locale.ROOT) : "UNKNOWN",
-                d.castType().toLowerCase(Locale.ROOT), d.support().toLowerCase(Locale.ROOT), cooldown,
+                d.castType().toLowerCase(Locale.ROOT), d.support().toLowerCase(Locale.ROOT),
+                d.provenance() == null ? "unverified" : d.provenance().toLowerCase(Locale.ROOT),
+                cooldown,
                 castTime, castTimeMult,
                 d.exists() && !d.enabled() ? " · DISABLED" : "",
                 d.requiresTarget() ? " · needs-target" : "");
         String skip = liveSkipReason(d, spell, target, mob);
 
         ChatFormatting color = !d.exists() || !d.enabled() || !d.willCast()
+                || (skip != null && skip.contains("[INVALID_SUPPORT_ROLE]"))
                 ? ChatFormatting.RED : (skip != null ? ChatFormatting.YELLOW : ChatFormatting.GREEN);
         src.sendSuccess(() -> Component.literal(head).withStyle(color), false);
         src.sendSuccess(() -> Component.literal(detail + (skip != null ? " · skip: " + skip : ""))
@@ -547,6 +641,15 @@ public final class LoadoutCommand {
         }
         if (!d.willCast()) {
             return d.unverified() ? "unverified for mob casting" : "unsupported for mobs";
+        }
+        if (!MagicNpcsConfig.isAllowed(d.id())) {
+            return "excluded by spellWhitelist/spellBlacklist [FILTERED_BY_CONFIG]";
+        }
+        ResourceLocation canonId = ResourceLocation.tryParse(d.id());
+        if (spell.role() == LoadoutEntry.Role.SUPPORT
+                && RecipientPolicy.resolveIntent(canonId != null ? canonId : spell.spell(),
+                        spell.role(), spell.recipient()) == null) {
+            return "invalid support role — change to role=attack with condition.self_hp_below [INVALID_SUPPORT_ROLE]";
         }
         if (mob == null) {
             return null; // id-mode: no live context

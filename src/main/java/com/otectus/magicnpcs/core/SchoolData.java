@@ -44,6 +44,8 @@ public final class SchoolData {
     private static final String KEY_PROFESSION = "profession";
     /** Sentinel marking "rolled, not a caster". */
     public static final String NONE = "none";
+    /** Persisted entity tag indicating Magic NPCs has written to {@code persistentData} (JPMS-safe fallback). */
+    public static final String HAS_DATA_TAG = "magicnpcs.has_data";
 
     /**
      * The three states a mob's school assignment can be in, made explicit in 0.6.2 (audit "Manual
@@ -112,6 +114,7 @@ public final class SchoolData {
         // Fallback if reflective field read is blocked by JVM policy: only touch getPersistentData()
         // when the entity is already tagged or a Villager (which Forge commonly populates anyway).
         if (entity.getTags().contains("magicnpcs.school")
+                || entity.getTags().contains(HAS_DATA_TAG)
                 || entity instanceof net.minecraft.world.entity.npc.Villager) {
             return entity.getPersistentData();
         }
@@ -241,6 +244,7 @@ public final class SchoolData {
     public static void set(Entity entity, ResourceLocation school, boolean manual,
                            MagicNpcSchoolChangedEvent.ChangeSource source) {
         Before before = Before.of(entity);
+        entity.addTag(HAS_DATA_TAG);
         set(entity.getPersistentData(), school, manual);
         announce(entity, before, source);
     }
@@ -260,6 +264,7 @@ public final class SchoolData {
     public static void markNonCaster(Entity entity, boolean manual,
                                      MagicNpcSchoolChangedEvent.ChangeSource source) {
         Before before = Before.of(entity);
+        entity.addTag(HAS_DATA_TAG);
         CompoundTag tag = write(entity);
         tag.putString(KEY_SCHOOL, NONE);
         setManualFlag(tag, manual);
@@ -292,6 +297,7 @@ public final class SchoolData {
             tag.remove(KEY_MANUAL);
             tag.remove(KEY_PROFESSION);
         }
+        entity.removeTag(HAS_DATA_TAG);
         announce(entity, before, source);
     }
 
@@ -330,6 +336,7 @@ public final class SchoolData {
 
     /** Record which profession the current assignment was decided for. */
     public static void setRolledProfession(Entity entity, ResourceLocation profession) {
+        entity.addTag(HAS_DATA_TAG);
         write(entity).putString(KEY_PROFESSION, profession.toString());
     }
 

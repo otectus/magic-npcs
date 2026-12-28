@@ -508,7 +508,9 @@ public final class ResolvedPlanFactory {
                     effectiveEntry.requireHeldItem(),
                     effectiveEntry.requiredItems(),
                     effectiveEntry.requiredHand(),
-                    effectiveEntry.condition() == null ? "" : effectiveEntry.condition().toString()
+                    effectiveEntry.condition() == null ? "" : effectiveEntry.condition().toString(),
+                    effectiveEntry.castChance(),
+                    effectiveEntry.phase()
             ));
         }
 
@@ -530,7 +532,8 @@ public final class ResolvedPlanFactory {
                 rawLoadout.conditions(), rawLoadout.poolWeight(), rawLoadout.source(),
                 rawLoadout.replace(), rawLoadout.enabled(), rawLoadout.tier(),
                 rawLoadout.goalPriority(), effectiveNative, rawLoadout.casterChance(),
-                rawLoadout.allowTraining());
+                rawLoadout.allowTraining(), rawLoadout.globalCastCooldownTicks(),
+                rawLoadout.phases());
 
         int priority = effectiveLoadout.goalPriority() != null
                 ? effectiveLoadout.goalPriority()
@@ -546,7 +549,8 @@ public final class ResolvedPlanFactory {
         String fingerprint = AssignmentPlan.computeFingerprint(
                 sourceKind, schoolId, sourceId, roleId, activeLessonId,
                 priority, usesLook, allowMove, allowSelfDefense, suppressNative,
-                desiredMaxMana, desiredRegen, signatures);
+                desiredMaxMana, desiredRegen, signatures,
+                effectiveLoadout.globalCastCooldownTicks(), effectiveLoadout.phases());
 
         AssignmentPlan plan = new AssignmentPlan(
                 sourceKind, effectiveLoadout, schoolId, sourceId, roleId, activeLessonId,

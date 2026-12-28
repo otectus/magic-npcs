@@ -1,6 +1,6 @@
 # Iron's Spells 'n Spellbooks add-ons: support, auditing, and manifests
 
-Magic NPCs only lets a mob cast a spell whose **capability** it knows — what cast data the spell reads, whether it refuses a non-player caster, and so on. The mod ships a reviewed table for every Iron's spell it has tested against a real mob cast lifecycle; Iron's add-ons fall outside that table and start life as **UNVERIFIED** — the mod skips them by default, so a spell that does nothing while spending mana never fires without explicit operator consent.
+Magic NPCs only lets a mob cast a spell whose **capability** it knows — what cast data the spell reads, whether it refuses a non-player caster, and so on. The mod ships reviewed built-in tables covering **111** core Iron's spells (112 rows including `none`) **plus 401 empirically audited spells across 12 popular Iron's add-ons** (383 supported + 18 explicit unsafe refusals). Unlisted add-ons or newly added spells outside those tables start life as **UNVERIFIED** — the mod skips them by default, so a spell that does nothing while spending mana never fires without explicit operator consent.
 
 This guide covers the three ways to make an add-on spell castable, the trade-offs of each, how to audit them, and the tooling that supports both.
 
@@ -161,7 +161,7 @@ After drafting a manifest, test it in-game with no spell effects:
 | **EXCEPTION** | Iron's threw an uncaught exception during resolution or pre-cast check. A bug; report with the exception details. |
 | **REFUSED** / **LIFECYCLE_COMPLETED** / **CANCELLED** / **TIMEOUT** | Outcomes from CAST mode only (see below). |
 
-**CAST mode (opt-in):** `/magicnpcs audit spells [namespace] cast` actually runs each spell through a full `MobCastSession` on spawned dummy casters. Records mana and nearby-entity deltas, flags `NO_OBSERVABLE_EFFECT` when mana is spent but nothing changed, and catches lifecycle shortcuts (spell completion or cancellation before ticks expire). Slower and has real side effects (particles, sounds, summons on dummies until cleanup), but answers "does the spell actually run". Reports are written to `<gamedir>/magicnpcs/audit-spells-<timestamp>.txt` and `<gamedir>/magicnpcs/audit-spells-<timestamp>.json` with table `id | provenance | cast type | mana | outcome | manaD | entD | detail` and per-outcome/per-namespace counts.
+**CAST mode (opt-in):** `/magicnpcs audit spells [namespace] cast` actually runs each spell through a full `MobCastSession` on spawned dummy casters. Records mana and nearby-entity deltas, flags `NO_OBSERVABLE_EFFECT` when mana is spent but nothing changed, and catches lifecycle shortcuts (spell completion or cancellation before ticks expire). Slower and has real side effects (particles, sounds, summons on dummies until cleanup), but answers "does the spell actually run". Reports are written to `<gamedir>/magicnpcs/audit-spells-<namespace|all>-<resolve|cast>-<timestamp>.txt` and `.json` with table `id | provenance | cast type | mana | outcome | manaD | entD | detail` and per-outcome/per-namespace counts.
 
 **Facing and raycast:** Iron's `Utils.preCastTargetHelper` raycasts along the caster's current facing. A target spell refusing a caster that has not turned toward its target yet is often a false refusal (SPI-001). The audit probes with `MobCastSession.prepare`, which snaps facing before the pre-cast check, so you will see OK for target spells that were previously PRECAST_REFUSED due to the facing snap being missed elsewhere. See `CasterFacing.snap` in the codebase.
 
@@ -185,7 +185,7 @@ A spell showing NO_OBSERVABLE_EFFECT likely means:
 - It is player-only and does nothing for a mob
 - It is broken
 
-**Report:** `audit-spells-<timestamp>.json` includes per-spell `manaD` (mana delta) and `entD` (nearby-entity delta) to help diagnose what happened.
+**Report:** `audit-spells-<namespace|all>-<resolve|cast>-<timestamp>.json` includes per-spell `manaD` (mana delta) and `entD` (nearby-entity delta) to help diagnose what happened.
 
 ### Phase 4: Promoting rows into the built-in manifest
 
@@ -220,6 +220,39 @@ After completing audits and confirming spells work, send a pull request to add t
 - **No dynamic trait discovery:** Addon spells whose behavior changes based on config are not inspected — you must understand the spell and declare it yourself.
 - **ars_n_spells `ars_cross_*` spells:** These proxy spells require a `ServerPlayer` in `onCast` and do nothing silently for a mob, even with a correct capability declared. They are single-target and have no visible effect on a non-player caster.
 - **universal_spell utilities:** Spells like crafting table, smelting, portable anvil, and harvest have no combat role. Even with a correct manifest they are not useful for NPCs and should be excluded with `spellBlacklist`.
+
+## Shipped verified add-on coverage (1.0.0)
+
+In addition to the reviewed built-in `irons_spellbooks` table (111 verified spells — 112 manifest rows including `none` — checked against `3.16.4` on both Forge 1.20.1 and NeoForge 1.21.1), Magic NPCs ships **12 empirically audited add-on manifests** (`data/magicnpcs/builtin_addon_manifests/*.json`, evaluated at Tier 3 inside `SpellSupportResolver` on both loaders):
+
+- **Tier 1 (`spells.capabilityOverrides`)** and **Tier 2 (datapack `data/<ns>/spell_manifests/*.json`)** always outrank shipped add-on rows, regardless of datapack namespace sort order, and reload immediately on `/reload`.
+- **Explicit unsafe refusals stay enforced:** Spells verified as `PLAYER_ONLY`, `MULTI_TARGET`, `SPECIAL_PREPARATION`, or `UTILITY_NON_COMBAT` remain refused even if an operator adds their namespace to `spells.trustedNamespaces`.
+- **Unlisted / future spells stay `UNVERIFIED`:** Any spell not present in a shipped add-on file (such as an unproven spell or a spell added by a newer version of that add-on) falls cleanly through to Tier 4 (`spells.trustedNamespaces`) and Tier 5 (`UNVERIFIED`, refused safely with zero mana spent).
+
+### Audited add-on matrix (Iron's `1.20.1-3.16.4`, Forge `1.20.1`)
+
+| Namespace | Audited version | Registered | Verified supported (`CAST`) | Verified refused | Omitted (`UNVERIFIED`) | Notes |
+|---|---|---:|---:|---:|---:|---|
+| `iss_elden_ring` | `1.2.2` | 33 | 33 | 0 | 0 | Full `RESOLVE` + `CAST` pass |
+| `aether_spellbooks` | `1.20.1-1.2.3` | 18 | 16 | 1 | 1 | `cloud_sentinels` `PLAYER_ONLY` |
+| `dnmmod` | `1.1.2-hotfix` | 26 | 25 | 1 | 0 | `raven_step` `SPECIAL_PREPARATION` |
+| `eclipse_arcana` | `1.20.1-1.6.0` | 133 | 116 | 6 | 11 | `ethereal_form`/`sundial` `PLAYER_ONLY`; `geode_sense`/`crystal_wall` `UTILITY_NON_COMBAT`; `rewind`/`sleepwalk` `SPECIAL_PREPARATION` |
+| `gtbcs_geomancy_plus` | `2.0.0` | 16 | 12 | 1 | 3 | `weeping_wall` `UTILITY_NON_COMBAT`; requires Mowzie's Mobs |
+| `somakespells` | `1.1.0` | 77 | 69 | 3 | 5 | `bloodmark`/`fire_orbs` `PLAYER_ONLY`; `bloodbound_blade` `SPECIAL_PREPARATION` |
+| `iss_magicfromtheeast` | `1.20.1-1.1.3` | 22 | 21 | 1 | 0 | `spirit_challenging` `SPECIAL_PREPARATION` |
+| `xzcnox_spell_extension` | `1.0.0` | 20 | 20 | 0 | 0 | `spectral_arrow` is not present in v1.0.0 and stays `UNVERIFIED` unless declared |
+| `traveloptics` | `7.2.0` | 74 | 47 | 5 | 22 | `apex_harvest`/`shear_of_the_stars`/`supernova` `PLAYER_ONLY`; `coral_barrage`/`psychic_bolt` `MULTI_TARGET` |
+| `darkdoppelganger` | `10.1.0` | 2 | 2 | 0 | 0 | Full `RESOLVE` + `CAST` pass |
+| `wizardshelp` | `1.2.2` | 9 | 9 | 0 | 0 | Summon-focused add-on, full `RESOLVE` + `CAST` pass |
+| `dacxirons` | `1.5.4` | 13 | 13 | 0 | 0 | Full `RESOLVE` + `CAST` pass |
+
+### Audited add-ons NOT shipped as verified (honest runtime limitations)
+
+- **`cataclysm_spellbooks` `1.2.9`:** Passed `RESOLVE` (67 spells), but `ExtendedLaserBeamEntity` throws `NoSuchMethodError: CMDamageTypes.causeLaserDamage` against **L_Ender's Cataclysm 3.31** in `CAST` mode. Not claimed verified against Cataclysm 3.31; use a pack manifest matching your Cataclysm version.
+- **`esoteric_spell` `1.3.9`:** Reads `ForgeConfigSpec` during `EntityAttributeCreationEvent` before config load (rejected in Forge dev/GameTest environments). Not claimed verified; supply a datapack manifest after auditing in your target pack.
+- **`ias_spellbooks` `1.5.0`:** Its hard dependency `illageandspillage` `1.2.8` loads client-only `ClientProxy` on `DEDICATED_SERVER` during mod loading. Cannot run headless server audits; stays unverified.
+- **`covenant_of_the_seven` `1.0.3` & `twilight_spellbooks` `1.2.0`:** Confirmed to register 0 custom `AbstractSpell` entries (equipment/gear/curios add-ons only).
+- **`ars_n_spells`, `universal_spell`, `vampire_spells_addon`, `ironsarms`:** Remain unverified by default (see Known limitations below).
 
 ## Instance addons observed
 

@@ -6,10 +6,12 @@ import com.otectus.magicnpcs.core.SchoolData;
 import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.caster.RecipientPolicy;
 import com.otectus.magicnpcs.core.caster.ReconcileResult;
 import com.otectus.magicnpcs.core.diag.DiagnosticReport;
 import com.otectus.magicnpcs.core.loadout.LoadoutEntry;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
+import com.otectus.magicnpcs.core.loadout.LoadoutPhase;
 import com.otectus.magicnpcs.core.loadout.LoadoutResolution;
 import com.otectus.magicnpcs.core.loadout.NativeAttackPolicy;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
@@ -33,10 +35,15 @@ import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.ai.goal.target.TargetGoal;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Answers "why is <em>this</em> mob, right now, not casting?" as a {@link DiagnosticReport}.
@@ -161,12 +168,15 @@ public final class CasterDiagnostics {
             out.good("staleness: running catalog generation " + generation + " (current).");
         }
         LoadoutResolution desired = LoadoutManager.peek(mob);
-        if (desired.isPresent()
-                && !desired.loadout().contentHash().equals(goal.loadout().contentHash())) {
-            out.warn("desired vs installed: this mob would now resolve to " + desired.loadout().source()
-                    + " (hash " + desired.loadout().contentHash() + ") but is running "
-                    + goal.loadout().source() + " (hash " + goal.loadout().contentHash()
-                    + ") [DESIRED_INSTALLED_MISMATCH].");
+        if (desired.isPresent()) {
+            SpellcasterLoadout effectiveDesired = ResolvedPlanFactory.preview(mob).plan().loadout();
+            SpellcasterLoadout compareDesired = effectiveDesired != null ? effectiveDesired : desired.loadout();
+            if (!compareDesired.contentHash().equals(goal.loadout().contentHash())) {
+                out.warn("desired vs installed: this mob would now resolve to " + compareDesired.source()
+                        + " (hash " + compareDesired.contentHash() + ") but is running "
+                        + goal.loadout().source() + " (hash " + goal.loadout().contentHash()
+                        + ") [DESIRED_INSTALLED_MISMATCH].");
+            }
         }
         MobCastSession session = goal.session();
         if (session != null && session.isRunning()) {
@@ -348,6 +358,16 @@ public final class CasterDiagnostics {
         } else {
             out.good("cadence: ready to decide now.");
         }
+        long sharedRem = ManagedCasterState.of(mob).sharedRecoveryRemaining(mob);
+        int configuredShared = CastCoordinator.resolveSharedRecoveryTicks(mob);
+        if (sharedRem > 0L) {
+            out.warn(String.format(Locale.ROOT,
+                    "shared recovery: resting for %d more tick(s) (%.1fs; floor %dt) [SHARED_COOLDOWN]",
+                    sharedRem, sharedRem / 20.0, configuredShared));
+        } else if (configuredShared > 0) {
+            out.detail(String.format(Locale.ROOT,
+                    "shared recovery: ready (configured floor %dt between any two spells)", configuredShared));
+        }
         int heartbeat = ManagedCasterState.of(mob).goalHeartbeatAge(mob.tickCount);
         out.detail("casting driver: goal");
         if (heartbeat == Integer.MAX_VALUE) {
@@ -364,6 +384,21 @@ public final class CasterDiagnostics {
         if (goal.loadout().nativeAttack() == NativeAttackPolicy.YIELD && AttackGoals.anyNativeAttackRunning(mob)) {
             out.bad("native_attack=yield: one of the mob's own attack goals is running, so casting is "
                     + "deferred until it stops.");
+        }
+        if (!goal.loadout().phases().isEmpty()) {
+            LoadoutPhase active = goal.activePhase();
+            ManagedCasterState st = ManagedCasterState.peek(mob);
+            Set<String> latched = st == null ? Set.of() : st.latchedPhases();
+            String phaseText = active == null
+                    ? "none (only unphased spells eligible)"
+                    : active.id() + " (priority " + active.priority()
+                            + (active.once() ? ", once" : "")
+                            + (active.cooldownMultiplier() != null ? ", cdx=" + active.cooldownMultiplier() : "")
+                            + (active.globalCastCooldownTicks() != null
+                                    ? ", gcd=" + active.globalCastCooldownTicks() + "t" : "")
+                            + ")";
+            out.info("encounter phase: " + phaseText
+                    + (latched.isEmpty() ? "" : "  ·  latched: " + String.join(", ", latched)));
         }
     }
 
@@ -439,10 +474,13 @@ public final class CasterDiagnostics {
     private static void describeSpells(DiagnosticReport.Builder out, Mob mob,
                                        NpcSpellAttackGoal goal, LivingEntity target) {
         List<LoadoutEntry> entries = goal.castableEntries();
+        LoadoutPhase activePhase = goal.activePhase();
+        String activePhaseId = activePhase == null ? null : activePhase.id();
         if (entries.isEmpty()) {
             out.bad("spells: no spell in this loadout resolved to a castable Iron's spell "
-                    + "(unknown id, blacklisted, unsupported, or unverified for mob casting) "
+                    + "(unknown id, blacklisted, unsupported, invalid support role, or unverified for mob casting) "
                     + "[NO_CASTABLE_SPELLS]. Run /magicnpcs validate.");
+            describeSkippedEntries(out, goal);
             return;
         }
         out.info("spells:");
@@ -455,20 +493,26 @@ public final class CasterDiagnostics {
                     ? String.valueOf(entry.level())
                     : entry.level() + "->" + level; // raised by the caster's rank
             AbstractSpell resolved = IronsBridge.getSpell(entry.spell());
+            ResourceLocation canon = resolved != null && resolved.getSpellResource() != null
+                    ? resolved.getSpellResource() : entry.spell();
+            String idDisplay = canon.equals(entry.spell()) ? canon.toString() : entry.spell() + "->" + canon;
             SpellSupportResolver.Verdict verdict = resolved == null ? null : SpellCompat.verdictOf(resolved);
+            String cap = resolved == null ? "?" : SpellCompat.categoryName(resolved).toLowerCase(Locale.ROOT);
+            String prov = verdict == null ? "?" : verdict.provenance().name().toLowerCase(Locale.ROOT);
+            String phaseTag = entry.phase() == null ? "" : "  phase=" + entry.phase();
             String head = String.format(Locale.ROOT,
-                    "%s  %s lvl%s w%d  %s  cd %d/%dt  mana %d  windup %dt  cast %dt  %s",
-                    entry.spell(), entry.role().name().toLowerCase(Locale.ROOT), levelText, entry.weight(),
+                    "%s  %s%s lvl%s w%d  %s  cd %d/%dt  mana %d  windup %dt  cast %dt  %s/%s",
+                    idDisplay, entry.role().name().toLowerCase(Locale.ROOT), phaseTag, levelText, entry.weight(),
                     describeRange(entry),
                     goal.cooldownRemaining(entry.spell()), goal.plannedCooldown(entry),
                     goal.manaCost(entry), goal.plannedWindup(entry), goal.plannedCastTime(entry),
-                    verdict == null ? "?" : verdict.provenance().name().toLowerCase(Locale.ROOT));
-            String blocker = spellBlocker(mob, goal, entry, target, mana, reactive, hurt);
+                    cap, prov);
+            String blocker = spellBlocker(mob, goal, entry, target, mana, reactive, hurt, activePhaseId);
             out.detail(head);
             if (verdict != null && verdict.provenance() == SpellSupportResolver.Provenance.NAMESPACE_TRUSTED) {
                 out.detail("  [NAMESPACE_TRUSTED] trusted by namespace only: corridor friendly-fire "
                         + "geometry and no cast-data guarantee. Declare it in data/"
-                        + entry.spell().getNamespace() + "/spell_manifests/*.json to state what it needs.");
+                        + canon.getNamespace() + "/spell_manifests/*.json to state what it needs.");
             }
             String castDetail = describeCastTime(goal, entry);
             if (castDetail != null) {
@@ -479,6 +523,68 @@ public final class CasterDiagnostics {
             } else {
                 out.detail("  -> blocked: " + blocker);
             }
+        }
+        describeSkippedEntries(out, goal);
+    }
+
+    /** Explain any loadout entries that were dropped at goal-build time (with grouped fallback for huge kits). */
+    private static void describeSkippedEntries(DiagnosticReport.Builder out, NpcSpellAttackGoal goal) {
+        List<LoadoutEntry> declared = goal.loadout().spells();
+        List<LoadoutEntry> installed = goal.castableEntries();
+        if (declared.size() <= installed.size()) {
+            return;
+        }
+        Set<LoadoutEntry> installedSet = Collections.newSetFromMap(new IdentityHashMap<>());
+        installedSet.addAll(installed);
+        List<String> rows = new ArrayList<>();
+        Map<String, Integer> reasonCounts = new LinkedHashMap<>();
+        for (LoadoutEntry entry : declared) {
+            if (installedSet.contains(entry)) {
+                continue;
+            }
+            AbstractSpell spell = IronsBridge.getSpell(entry.spell());
+            String code;
+            String reason;
+            if (spell == null) {
+                code = "UNKNOWN_SPELL";
+                reason = "unknown spell id [UNKNOWN_SPELL]";
+            } else if (!IronsBridge.isAllowedSpell(spell)) {
+                code = "FILTERED_BY_CONFIG";
+                reason = "blocked by spells.spellWhitelist/spellBlacklist [FILTERED_BY_CONFIG]";
+            } else if (!SpellCompat.castableByMob(spell)) {
+                boolean unv = SpellCompat.supportOf(spell) == SpellCompat.Support.UNVERIFIED;
+                code = unv ? "UNVERIFIED" : "UNSUPPORTED";
+                reason = SpellCompat.unsupportedReason(spell) + " [" + code + "]";
+            } else if (entry.role() == LoadoutEntry.Role.SUPPORT
+                    && RecipientPolicy.resolveIntent(
+                            spell.getSpellResource() != null ? spell.getSpellResource() : entry.spell(),
+                            entry.role(), entry.recipient()) == null) {
+                code = "INVALID_SUPPORT_ROLE";
+                reason = "invalid role=support (for HP-gated attacks use role=attack + condition.self_hp_below) "
+                        + "[INVALID_SUPPORT_ROLE]";
+            } else {
+                code = "DUPLICATE_ALIAS";
+                reason = "duplicate canonical spell entry in this loadout [DUPLICATE_ALIAS]";
+            }
+            reasonCounts.merge(code, 1, Integer::sum);
+            rows.add(entry.spell() + " (" + entry.role().name().toLowerCase(Locale.ROOT) + ") -> " + reason);
+        }
+        if (rows.isEmpty()) {
+            return;
+        }
+        out.warn("skipped loadout entries (" + rows.size() + "):");
+        int limit = Math.min(rows.size(), 6);
+        for (int i = 0; i < limit; i++) {
+            out.detail("  " + rows.get(i));
+        }
+        if (rows.size() > limit) {
+            StringBuilder grouped = new StringBuilder("  grouped skipped reasons: ");
+            boolean first = true;
+            for (Map.Entry<String, Integer> e : reasonCounts.entrySet()) {
+                grouped.append(first ? "" : ", ").append(e.getValue()).append("× ").append(e.getKey());
+                first = false;
+            }
+            out.detail(grouped.toString());
         }
     }
 
@@ -512,7 +618,27 @@ public final class CasterDiagnostics {
 
     /** The first reason this spell is not castable right now, mirroring the goal's own ordering. */
     private static String spellBlocker(Mob mob, NpcSpellAttackGoal goal, LoadoutEntry entry,
-                                       LivingEntity target, float mana, boolean reactive, boolean hurt) {
+                                       LivingEntity target, float mana, boolean reactive, boolean hurt,
+                                       String activePhaseId) {
+        if (entry.phase() != null && !entry.phase().equals(activePhaseId)) {
+            return "phase '" + entry.phase() + "' is not active (current phase: "
+                    + (activePhaseId == null ? "none" : activePhaseId) + ") [PHASE_INACTIVE]";
+        }
+        ManagedCasterState st = ManagedCasterState.peek(mob);
+        if (st != null) {
+            ResourceLocation canon = IronsBridge.canonicalId(entry.spell());
+            long errRem = st.spellErrorBackoffRemaining(canon, ManagedCasterState.gameTime(mob));
+            if (errRem > 0L) {
+                return String.format(Locale.ROOT,
+                        "isolated after %d runtime error(s) for %d more tick(s) [SPELL_ERROR_BACKOFF]",
+                        st.spellErrorCount(canon), errRem);
+            }
+            long sharedRem = st.sharedRecoveryRemaining(mob);
+            if (sharedRem > 0L) {
+                return String.format(Locale.ROOT,
+                        "caster shared recovery active for %d more tick(s) [SHARED_COOLDOWN]", sharedRem);
+            }
+        }
         int cooldown = goal.cooldownRemaining(entry.spell());
         if (cooldown > 0) {
             return String.format(Locale.ROOT, "on cooldown for %d more tick(s) [COOLDOWN]", cooldown);

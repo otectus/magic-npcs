@@ -105,7 +105,11 @@ public final class TomeChannel {
         BridgeStatus mca = BridgeStatus.get("mca");
         if (mca != null && mca.isOperational()) bits |= TomeProtocol.FEAT_MCA_ACTIVE;
         BridgeStatus conv = BridgeStatus.get("mcaconversations");
-        if (conv != null && conv.isOperational()) bits |= TomeProtocol.FEAT_CONVERSATIONS_ACTIVE;
+        if (MagicNpcsConfig.integrationConversationsEnabled()
+                && MagicNpcsConfig.fieldEnabled()
+                && (conv == null || conv.isOperational())) {
+            bits |= TomeProtocol.FEAT_CONVERSATIONS_ACTIVE;
+        }
         if (MagicNpcsConfig.SCHOOLS_ITEM_ENABLED.get()) bits |= TomeProtocol.FEAT_TOME_ENABLED;
         return new FeaturesPacket(FEATURE_REV.incrementAndGet(), bits, List.of(
                 MagicNpcsConfig.fieldSupplyLimit(),

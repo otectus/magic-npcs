@@ -93,7 +93,7 @@ public final class McaIntegration {
      */
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onEntityJoin(EntityJoinLevelEvent event) {
-        if (residentView == null || !residentView.isOperational()
+        if (residentView == null
                 || !(event.getLevel() instanceof ServerLevel sl)
                 || !(event.getEntity() instanceof Mob mob)) {
             return;
@@ -108,6 +108,9 @@ public final class McaIntegration {
                 ctx.leases().forceReleaseActor(mob.getUUID());
             }
             ManagedCasterState.forget(mob);
+            return;
+        }
+        if (!residentView.isOperational()) {
             return;
         }
 

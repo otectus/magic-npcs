@@ -6,11 +6,13 @@ are documented from public sources and **must be verified for your exact version
 (`/summon <id>` in-game, or check the mod's entity registry).
 
 **On spells:** Spells follow a layered support model — a spell's mob-cast capability is determined by
-(1) config overrides, (2) datapack manifests, (3) the built-in Iron's table, (4) namespace trust, or
-(5) nothing (unverified, skipped by default). Add-on spells start unverified and can be enabled through
-a manifest file (`data/<namespace>/spell_manifests/*.json`), namespace trust config, or the global
-opt-in. See [`docs/compat/irons-addons.md`](../compat/irons-addons.md) for the full guide, including
-offline auditing and in-game testing tools.
+(1) config overrides, (2) datapack manifests, (3) the built-in Iron's table (111 core Iron's spells)
+**plus** 12 empirically audited built-in add-on manifests (401 spells, 383 supported + 18 explicit
+refusals), (4) namespace trust, or (5) nothing (unverified, skipped by default). Unlisted add-on
+spells start unverified and can be enabled through a manifest file
+(`data/<namespace>/spell_manifests/*.json`), namespace trust config, or the global opt-in. See
+[`docs/compat/irons-addons.md`](../compat/irons-addons.md) for the full guide, including offline
+auditing and in-game testing tools.
 
 ## How to use one
 
@@ -127,9 +129,12 @@ reached by goal injection — `why` will show an empty or unrelated goal list, w
   Use the optional **`profession`** field (see the example at the bottom) to target a single
   profession instead of *every* villager — which is why no blanket villager loadout ships.
   (Magical trade/loot injection remains future work.)
-- **MCA Reborn:** MCA villagers share entity types (`mca:male` / `mca:female`) across
-  all roles, so a loadout makes *all* of them cast. Only enable `compat.mca` if you
-  truly want that, and prefer pairing it with a tight `spellWhitelist`.
+- **MCA Reborn:** MCA Reborn has a dedicated integration enabled by default (`compat.mca = true`),
+  using six curated `resident_roles` profiles. Entity IDs are `mca:male_villager` and
+  `mca:female_villager`. To protect civilians from inheriting combat loadouts,
+  `mca.allowUnscopedLoadouts` defaults **`false`** in `config/magicnpcs-common.toml`: explicit MCA
+  loadouts must scope by `profession` or a positive `magicnpcs:role/*` `npc_traits` predicate
+  (see the role-scoped MCA example below).
 - **MineColonies:** citizens are driven by colony AI; a generic casting goal layered
   on top is conservative and unaware of work orders. Enable only for raiders or with
   care.
@@ -227,10 +232,19 @@ an NPC use whatever loadout or school it resolves to, at the objective's priorit
 for custom objectives, so it has to be applied through a preset or a command — a loadout or a School
 Tome assignment is the easier route and does the same thing.
 
-### MCA Reborn — `mca:male` / `mca:female` (applies to ALL — see limitations)
+### MCA Reborn — role-scoped guard (`mca:male_villager` / `mca:female_villager`)
+Prefer scoping MCA loadouts by `profession` or `conditions.npc_traits` (`magicnpcs:role/guard`,
+`magicnpcs:role/archer`, `magicnpcs:role/civilian`) so civilians do not inherit combat spells
+(`mca.allowUnscopedLoadouts` defaults `false` for safety):
 ```json
 {
-  "entity_type": "mca:male",
+  "entity_type": "mca:male_villager",
+  "conditions": {
+    "npc_traits": {
+      "all_of": ["magicnpcs:resident/adult", "magicnpcs:role/guard"]
+    }
+  },
+  "global_cast_cooldown": 40,
   "max_mana": 100,
   "mana_regen": 8,
   "spells": [

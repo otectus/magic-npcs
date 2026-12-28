@@ -1,15 +1,18 @@
 package com.otectus.magicnpcs.integration.irons;
 
 import com.otectus.magicnpcs.api.event.MagicNpcCastEvent;
+import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.assignment.ActorPolicy;
 import com.otectus.magicnpcs.core.caster.ActionLease;
 import com.otectus.magicnpcs.core.caster.CastIntent;
 import com.otectus.magicnpcs.core.caster.MagicNpcEvents;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
 import com.otectus.magicnpcs.core.runtime.ServerContext;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 
@@ -74,21 +77,27 @@ public final class CastCoordinator {
      */
     public static Outcome accept(CastRequest request, ActionLease.Token heldLease,
                                  int resolvedCastTime, long spellCooldown, long lessonCooldown) {
+        CastTelemetry.recordAttempt();
         if (request == null) {
+            CastTelemetry.recordRefuse(0L, null, null, null, null, null, null, null,
+                    CastRequestValidator.Problem.SPELL_UNKNOWN.name(), 0, 0);
             return Outcome.refused(CastRequestValidator.Problem.SPELL_UNKNOWN, "unknown spell");
         }
         Mob caster = request.caster();
         LivingEntity recipient = request.recipient();
         CastIntent intent = request.intent();
+        ServerContext ctx = ServerContext.current();
+        long now = caster != null && caster.level() != null ? ManagedCasterState.gameTime(caster) : 0L;
+        int activeLeases = ctx == null ? 0 : ctx.leases().activeLeaseCount();
 
         // 1. Decide: full mandatory validation.
         CastRequestValidator.Verdict verdict = CastRequestValidator.validate(request, heldLease, false);
         if (!verdict.ok()) {
+            recordRefuseTelemetry(now, request, verdict.problem(), activeLeases);
             return Outcome.refused(verdict.problem(), verdict.describe());
         }
 
         // 2. Reserve: acquire single per-actor lease (and recipient claim for ALLY) if not already held.
-        ServerContext ctx = ServerContext.current();
         ActionLease.Token lease = heldLease;
         boolean acquiredHere = false;
         if (lease == null && ctx != null) {
@@ -101,6 +110,7 @@ public final class CastCoordinator {
                     intent == CastIntent.ALLY && recipient != null ? recipient.getUUID() : null,
                     family);
             if (lease == null) {
+                recordRefuseTelemetry(now, request, CastRequestValidator.Problem.CASTER_BUSY, activeLeases);
                 return Outcome.refused(CastRequestValidator.Problem.CASTER_BUSY, "actor or recipient already reserved");
             }
             acquiredHere = true;
@@ -108,24 +118,44 @@ public final class CastCoordinator {
 
         // 3. Emit cancelable Pre event once (null target for SELF/SELF_AREA, beneficial recipient for ALLY).
         LivingEntity eventTarget = (intent == CastIntent.SELF || intent == CastIntent.SELF_AREA) ? null : recipient;
-        if (!MagicNpcEvents.postCastPre(caster, request.canonicalId(), request.level(), eventTarget, request.source())) {
+        boolean allowedByListeners;
+        try {
+            allowedByListeners = MagicNpcEvents.postCastPre(
+                    caster, request.canonicalId(), request.level(), eventTarget, request.source());
+        } catch (RuntimeException | LinkageError ex) {
             if (acquiredHere && ctx != null) {
                 ctx.leases().release(lease);
             }
+            throw ex;
+        }
+        if (!allowedByListeners) {
+            if (acquiredHere && ctx != null) {
+                ctx.leases().release(lease);
+            }
+            recordRefuseTelemetry(now, request, CastRequestValidator.Problem.ACTIVITY_REFUSED,
+                    ctx == null ? 0 : ctx.leases().activeLeaseCount());
             return Outcome.refused(CastRequestValidator.Problem.ACTIVITY_REFUSED, "the cast was vetoed before it started");
         }
 
-        // Re-check mandatory validity AFTER listeners before calling Iron's (§7 R04 step 2).
+        // Invalidate same-tick LineOfFire cache so any world/entity mutation by Pre listeners forces a fresh scan,
+        // then re-check mandatory validity AFTER listeners before calling Iron's (§7 R04 step 2).
+        ManagedCasterState preState = ManagedCasterState.peek(caster);
+        if (preState != null) {
+            preState.invalidateLineOfFireCache();
+        }
         CastRequestValidator.Verdict postVeto = CastRequestValidator.validate(request, lease, false);
         if (!postVeto.ok()) {
             if (acquiredHere && ctx != null) {
                 ctx.leases().release(lease);
             }
+            recordRefuseTelemetry(now, request, postVeto.problem(),
+                    ctx == null ? 0 : ctx.leases().activeLeaseCount());
             return Outcome.refused(postVeto.problem(), postVeto.describe());
         }
 
         // Allocate unique attempt sequence in durable economy if available.
         long attemptSeq = nextAttemptSequence(caster);
+        float manaBefore = IronsBridge.currentMana(caster);
 
         // 4. Prepare & Accept: initiateCast -> onServerPreCast -> deduct mana once.
         MobCastSession.Start start = MobCastSession.begin(request, resolvedCastTime, lease, attemptSeq);
@@ -138,6 +168,8 @@ public final class CastCoordinator {
                     : start.refusal().description() + (start.detail() == null ? "" : " (" + start.detail() + ")");
             MagicNpcEvents.postFailed(caster, request.canonicalId(), request.level(), eventTarget,
                     request.source(), detail);
+            recordRefuseTelemetry(now, request, CastRequestValidator.Problem.ACTIVITY_REFUSED,
+                    ctx == null ? 0 : ctx.leases().activeLeaseCount());
             return Outcome.refused(CastRequestValidator.Problem.ACTIVITY_REFUSED, detail);
         }
 
@@ -145,7 +177,38 @@ public final class CastCoordinator {
         long effectiveCooldown = Math.max(spellCooldown, lessonCooldown);
         ManagedCasterState state = ManagedCasterState.of(caster);
         state.startDurableCooldown(caster, request.canonicalId(), effectiveCooldown);
+        int sharedRecovery = resolveSharedRecoveryTicks(caster);
+        if (sharedRecovery > 0) {
+            state.startSharedRecovery(caster, sharedRecovery);
+        }
         recordExtraDeadlines(caster, request, lessonCooldown);
+
+        float manaAfter = IronsBridge.currentMana(caster);
+        if (CastTelemetry.isTraceEnabled()) {
+            int windup = request.entry() != null && request.entry().windupTicks() != null
+                    ? request.entry().windupTicks() : MagicNpcsConfig.CAST_WINDUP_TICKS.get();
+            CastTelemetry.recordAccept(
+                    now,
+                    caster.getUUID(),
+                    String.valueOf(EntityType.getKey(caster.getType())),
+                    String.valueOf(request.canonicalId()),
+                    state.loadoutSource() == null ? null : state.loadoutSource().toString(),
+                    intent.name(),
+                    recipient == null ? null : String.valueOf(EntityType.getKey(recipient.getType())),
+                    request.source().name(),
+                    request.spell().getSpellCooldown(),
+                    (int) Math.min(Integer.MAX_VALUE, effectiveCooldown),
+                    FieldRecords.saturatingAdd(now, Math.max(0L, effectiveCooldown)),
+                    MagicNpcsConfig.DECISION_INTERVAL_TICKS.get(),
+                    windup,
+                    resolvedCastTime,
+                    manaAfter - manaBefore,
+                    ctx == null ? 0 : ctx.leases().activeLeaseCount(),
+                    state.catalogGeneration());
+        } else {
+            CastTelemetry.recordAccept(0L, null, null, null, null, null, null, null,
+                    0, 0, 0L, 0, 0, 0, 0.0F, 0, 0);
+        }
 
         // 6. Notify observers of acceptance, then publish Started!
         for (LifecycleObserver obs : OBSERVERS) {
@@ -156,6 +219,51 @@ public final class CastCoordinator {
         MagicNpcEvents.postStarted(caster, request.canonicalId(), request.level(), eventTarget, request.source());
 
         return Outcome.ok(start.session());
+    }
+
+    private static void recordRefuseTelemetry(long now, CastRequest request,
+                                              CastRequestValidator.Problem problem, int activeLeases) {
+        if (!CastTelemetry.isTraceEnabled()) {
+            CastTelemetry.recordRefuse(0L, null, null, null, null, null, null, null,
+                    problem == null ? "UNKNOWN" : problem.name(), 0, 0);
+            return;
+        }
+        Mob caster = request.caster();
+        ManagedCasterState st = caster == null ? null : ManagedCasterState.peek(caster);
+        CastTelemetry.recordRefuse(
+                now,
+                caster == null ? null : caster.getUUID(),
+                caster == null ? null : String.valueOf(EntityType.getKey(caster.getType())),
+                String.valueOf(request.canonicalId()),
+                st == null || st.loadoutSource() == null ? null : st.loadoutSource().toString(),
+                request.intent() == null ? null : request.intent().name(),
+                request.recipient() == null ? null : String.valueOf(EntityType.getKey(request.recipient().getType())),
+                request.source() == null ? null : request.source().name(),
+                problem == null ? "UNKNOWN" : problem.name(),
+                activeLeases,
+                st == null ? 0 : st.catalogGeneration());
+    }
+
+    /** Resolve optional shared per-caster recovery floor: active phase > loadout > server config (0 = off). */
+    static int resolveSharedRecoveryTicks(Mob caster) {
+        NpcSpellAttackGoal goal = null;
+        ManagedCasterState state = ManagedCasterState.peek(caster);
+        if (state != null && state.owned().ownedCastGoal() instanceof NpcSpellAttackGoal ownedGoal) {
+            goal = ownedGoal;
+        } else {
+            goal = CasterReconciler.findSpellGoal(caster);
+        }
+        if (goal != null) {
+            var activePhase = goal.activePhase();
+            if (activePhase != null && activePhase.globalCastCooldownTicks() != null) {
+                return Math.max(0, activePhase.globalCastCooldownTicks());
+            }
+            Integer override = goal.loadout().globalCastCooldownTicks();
+            if (override != null) {
+                return Math.max(0, override);
+            }
+        }
+        return MagicNpcsConfig.globalCastCooldownTicks();
     }
 
     private static long nextAttemptSequence(Mob caster) {

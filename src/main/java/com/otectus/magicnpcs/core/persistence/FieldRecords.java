@@ -39,6 +39,7 @@ public final class FieldRecords extends SavedData {
     public static final int MAX_SCHOOLS_PER_ACTOR = 32;
     public static final int MAX_PICKS_PER_SCHOOL = 32;
     public static final int MAX_SPELL_DEADLINES = 256;
+    public static final int MAX_LATCHED_PHASES = 16;
     public static final int MAX_TEACHER_AWARD_ENTRIES = 256;
     public static final long SOCIAL_WINDOW_TICKS = 24_000L;
     public static final long DEAD_ORDINARY_PRUNE_TICKS = 24_000L;
@@ -52,6 +53,7 @@ public final class FieldRecords extends SavedData {
     private final Map<UUID, EconomyRecord> economies = new LinkedHashMap<>();
     private final List<CompoundTag> quarantined = new ArrayList<>();
     private int compactCursor = 0;
+    private int economyCompactCursor = 0;
 
     public FieldRecords() {
         this(false, SCHEMA_VERSION);
@@ -157,9 +159,25 @@ public final class FieldRecords extends SavedData {
         return created;
     }
 
+    /** Remove an economy record explicitly (e.g., on permanent death of a non-enrolled caster). */
+    public boolean removeEconomy(UUID actorId) {
+        if (readOnly || actorId == null) {
+            return false;
+        }
+        if (economies.remove(actorId) != null) {
+            setDirty();
+            return true;
+        }
+        return false;
+    }
+
     // --- Batched compaction (§13 R08: 64 records every 1,200 ticks) ------------------------------
 
     public int compactBatch(long now) {
+        return compactBatch(now, id -> false);
+    }
+
+    public int compactBatch(long now, java.util.function.Predicate<UUID> isLiveActor) {
         if (readOnly) {
             return 0;
         }
@@ -198,15 +216,32 @@ public final class FieldRecords extends SavedData {
             compactCursor = (start + limit) % Math.max(1, actors.size());
         }
 
-        // Also prune expired entries on economies that have no actor record.
-        int econPruned = 0;
-        Iterator<Map.Entry<UUID, EconomyRecord>> it = economies.entrySet().iterator();
-        while (it.hasNext() && econPruned < COMPACT_BATCH_SIZE) {
-            EconomyRecord econ = it.next().getValue();
-            if (econ.pruneExpired(now)) {
-                changed = true;
+        // Fair cursor-driven sweep across economies, pruning expired entries and evicting stale
+        // orphan records created by unloaded/despawned non-enrolled datapack casters.
+        List<UUID> econKeys = new ArrayList<>(economies.keySet());
+        int totalEcons = econKeys.size();
+        if (totalEcons > 0) {
+            int econStart = Math.floorMod(economyCompactCursor, totalEcons);
+            int econLimit = Math.min(COMPACT_BATCH_SIZE, totalEcons);
+            for (int i = 0; i < econLimit; i++) {
+                UUID id = econKeys.get((econStart + i) % totalEcons);
+                EconomyRecord econ = economies.get(id);
+                if (econ == null) {
+                    continue;
+                }
+                if (econ.pruneExpired(now)) {
+                    changed = true;
+                }
+                if (!actors.containsKey(id)
+                        && (isLiveActor == null || !isLiveActor.test(id))
+                        && !econ.hasLiveDeadlines(now)
+                        && !econ.hasLatchedPhases()
+                        && (now - econ.lastTouchedTick()) >= DEAD_ORDINARY_PRUNE_TICKS) {
+                    economies.remove(id);
+                    changed = true;
+                }
             }
-            econPruned++;
+            economyCompactCursor = (econStart + econLimit) % Math.max(1, economies.size());
         }
 
         // Prune expired social timestamps on players.
@@ -402,6 +437,13 @@ public final class FieldRecords extends SavedData {
          */
         public void markSocialHeartReceipt(UUID teacherId, String actionKey, long now) {
             pruneExpiredSocial(now);
+            if (creditedActions.size() >= MAX_ACTIVE_LEARNED && !creditedActions.contains(actionKey)) {
+                Iterator<String> cit = creditedActions.iterator();
+                if (cit.hasNext()) {
+                    cit.next();
+                    cit.remove();
+                }
+            }
             creditedActions.add(actionKey);
             recentSocialAwardTicks.add(now);
             while (recentSocialAwardTicks.size() > 2) {
@@ -768,15 +810,20 @@ public final class FieldRecords extends SavedData {
         private double lastManagedMana = -1.0D;
         private final Map<ResourceLocation, Long> spellReadyAt = new HashMap<>();
         private final Map<String, Long> actionReadyAt = new HashMap<>();
+        private final Set<String> latchedPhases = new LinkedHashSet<>();
         private long guardRecoveryUntil;
+        private long sharedRecoveryUntil;
         private long recipientCareUntil;
         private long lastAcceptedSequence;
+        private long lastTouchedTick;
 
         public EconomyRecord(UUID actorId) {
             this.actorId = actorId;
         }
 
         public UUID actorId() { return actorId; }
+        public long lastTouchedTick() { return lastTouchedTick; }
+        public void touch(long now) { this.lastTouchedTick = Math.max(this.lastTouchedTick, now); }
         public boolean initialized() { return initialized; }
         public void markInitialized(double mana) {
             this.initialized = true;
@@ -788,6 +835,43 @@ public final class FieldRecords extends SavedData {
             if (Double.isFinite(mana)) {
                 this.lastManagedMana = Math.max(0.0D, mana);
             }
+        }
+
+        public boolean hasLatchedPhases() {
+            return !latchedPhases.isEmpty();
+        }
+
+        public Set<String> latchedPhasesSnapshot() {
+            return Set.copyOf(latchedPhases);
+        }
+
+        public boolean addLatchedPhase(String phaseId) {
+            if (phaseId == null) {
+                return false;
+            }
+            String trimmed = phaseId.trim();
+            if (trimmed.isEmpty()) {
+                return false;
+            }
+            if (!latchedPhases.contains(trimmed) && latchedPhases.size() >= MAX_LATCHED_PHASES) {
+                return false;
+            }
+            return latchedPhases.add(trimmed);
+        }
+
+        public boolean clearLatchedPhases() {
+            if (latchedPhases.isEmpty()) {
+                return false;
+            }
+            latchedPhases.clear();
+            return true;
+        }
+
+        public boolean retainLatchedPhases(Set<String> validIds) {
+            if (validIds == null || validIds.isEmpty()) {
+                return clearLatchedPhases();
+            }
+            return latchedPhases.retainAll(validIds);
         }
 
         public long spellCooldownRemaining(ResourceLocation canonicalSpellId, long now) {
@@ -817,6 +901,7 @@ public final class FieldRecords extends SavedData {
             if (isSaturatedForNewSpell(canonicalSpellId, now)) {
                 return false;
             }
+            touch(now);
             long ready = saturatingAdd(now, Math.max(0L, durationTicks));
             spellReadyAt.merge(canonicalSpellId, ready, Math::max);
             return true;
@@ -825,6 +910,7 @@ public final class FieldRecords extends SavedData {
         public void mergeSpellDeadline(ResourceLocation canonicalSpellId, long readyAt, long now) {
             if (canonicalSpellId == null || readyAt <= now) return;
             if (isSaturatedForNewSpell(canonicalSpellId, now)) return;
+            touch(now);
             spellReadyAt.merge(canonicalSpellId, readyAt, Math::max);
         }
 
@@ -846,6 +932,13 @@ public final class FieldRecords extends SavedData {
 
         public void startActionCooldown(String actionKey, long now, long durationTicks) {
             if (actionKey == null) return;
+            if (!actionReadyAt.containsKey(actionKey) && actionReadyAt.size() >= MAX_SPELL_DEADLINES) {
+                pruneExpired(now);
+                if (actionReadyAt.size() >= MAX_SPELL_DEADLINES) {
+                    return;
+                }
+            }
+            touch(now);
             actionReadyAt.merge(actionKey, saturatingAdd(now, Math.max(0L, durationTicks)), Math::max);
         }
 
@@ -854,7 +947,22 @@ public final class FieldRecords extends SavedData {
         }
 
         public void startGuardRecovery(long now, long durationTicks) {
+            touch(now);
             this.guardRecoveryUntil = Math.max(this.guardRecoveryUntil, saturatingAdd(now, Math.max(0L, durationTicks)));
+        }
+
+        public long sharedRecoveryRemaining(long now) {
+            return Math.max(0L, sharedRecoveryUntil - now);
+        }
+
+        public void startSharedRecovery(long now, long durationTicks) {
+            if (durationTicks <= 0L) return;
+            touch(now);
+            this.sharedRecoveryUntil = Math.max(this.sharedRecoveryUntil, saturatingAdd(now, durationTicks));
+        }
+
+        public void clearSharedRecovery() {
+            this.sharedRecoveryUntil = 0L;
         }
 
         public long recipientCareRemaining(long now) {
@@ -862,6 +970,7 @@ public final class FieldRecords extends SavedData {
         }
 
         public void startRecipientCareCooldown(long now, long durationTicks) {
+            touch(now);
             this.recipientCareUntil = Math.max(this.recipientCareUntil, saturatingAdd(now, Math.max(0L, durationTicks)));
         }
 
@@ -873,7 +982,8 @@ public final class FieldRecords extends SavedData {
 
         /** Longest remaining cooldown across all live spell & action deadlines, for Inspect display. */
         public long longestRelevantCooldown(long now) {
-            long best = Math.max(guardRecoveryRemaining(now), recipientCareRemaining(now));
+            long best = Math.max(Math.max(guardRecoveryRemaining(now), sharedRecoveryRemaining(now)),
+                    recipientCareRemaining(now));
             for (long ready : spellReadyAt.values()) {
                 best = Math.max(best, ready - now);
             }
@@ -927,9 +1037,18 @@ public final class FieldRecords extends SavedData {
                 }
                 t.put("actions", ac);
             }
+            if (!latchedPhases.isEmpty()) {
+                ListTag lp = new ListTag();
+                for (String p : latchedPhases) {
+                    lp.add(StringTag.valueOf(p));
+                }
+                t.put("latchedPhases", lp);
+            }
             if (guardRecoveryUntil > 0L) t.putLong("guardRec", guardRecoveryUntil);
+            if (sharedRecoveryUntil > 0L) t.putLong("sharedRec", sharedRecoveryUntil);
             if (recipientCareUntil > 0L) t.putLong("careCd", recipientCareUntil);
             if (lastAcceptedSequence > 0L) t.putLong("seq", lastAcceptedSequence);
+            if (lastTouchedTick > 0L) t.putLong("touched", lastTouchedTick);
             return t;
         }
 
@@ -958,12 +1077,24 @@ public final class FieldRecords extends SavedData {
             if (t.contains("actions", Tag.TAG_COMPOUND)) {
                 CompoundTag ac = t.getCompound("actions");
                 for (String key : ac.getAllKeys()) {
+                    if (er.actionReadyAt.size() >= MAX_SPELL_DEADLINES) break;
                     er.actionReadyAt.merge(key, ac.getLong(key), Math::max);
                 }
             }
+            if (t.contains("latchedPhases", Tag.TAG_LIST)) {
+                ListTag lp = t.getList("latchedPhases", Tag.TAG_STRING);
+                for (int i = 0; i < lp.size() && er.latchedPhases.size() < MAX_LATCHED_PHASES; i++) {
+                    String p = lp.getString(i).trim();
+                    if (!p.isEmpty()) {
+                        er.latchedPhases.add(p);
+                    }
+                }
+            }
             er.guardRecoveryUntil = Math.max(0L, t.getLong("guardRec"));
+            er.sharedRecoveryUntil = Math.max(0L, t.getLong("sharedRec"));
             er.recipientCareUntil = Math.max(0L, t.getLong("careCd"));
             er.lastAcceptedSequence = Math.max(0L, t.getLong("seq"));
+            er.lastTouchedTick = Math.max(0L, t.getLong("touched"));
             return er;
         }
     }

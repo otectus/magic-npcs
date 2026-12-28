@@ -134,4 +134,17 @@ class CooldownResolverTest {
         assertEquals(2400, CooldownResolver.resolve(null, 2.0, GLOBAL, 1200, FLOOR));
         assertEquals(100, CooldownResolver.resolve(100, null, GLOBAL, 1200, FLOOR));
     }
+
+    /** MN-AUD-007: phase cooldown_multiplier scales explicit, per-spell, and global-multiplied cooldowns. */
+    @Test
+    void phaseMultiplierScalesExplicitAndMultipliedCooldownsAndRespectsFloor() {
+        // 11_phased_boss exact case: explicit cooldown=160 with enraged cooldown_multiplier=0.8 -> 128 ticks.
+        assertEquals(128, CooldownResolver.resolve(160, null, 1.0, 0.8, 1200, FLOOR));
+        // Per-spell multiplier overrides global (200 * 0.5 = 100), then phase 0.8 scales -> 80 ticks.
+        assertEquals(80, CooldownResolver.resolve(null, 0.5, 2.0, 0.8, 200, FLOOR));
+        // Global multiplier (200 * 1.5 = 300) composes multiplicatively with phase 0.8 -> 240 ticks.
+        assertEquals(240, CooldownResolver.resolve(null, null, 1.5, 0.8, 200, FLOOR));
+        // Floor still clamps after phase scaling.
+        assertEquals(FLOOR, CooldownResolver.resolve(24, null, 1.0, 0.5, 200, FLOOR));
+    }
 }

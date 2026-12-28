@@ -1,0 +1,95 @@
+{
+  "_comment": "Standalone two-phase boss example (0.9.4+). Phase 1 (opener) holds while >= 50% HP; Phase 2 (enraged) triggers below 50% HP, latches once entered (once: true, hysteresis: 0.1), accelerates cooldowns, and unlocks heavier offensive spells while keeping unphased self-healing safe.",
+  "entity_type": "minecraft:wither_skeleton",
+  "goal_priority": 0,
+  "native_attack": "suppress",
+  "max_mana": 400.0,
+  "mana_regen": 20.0,
+  "global_cast_cooldown": 30,
+  "phases": [
+    {
+      "id": "phase_one",
+      "priority": 1,
+      "condition": {
+        "self_hp_at_or_above": 0.5
+      },
+      "global_cast_cooldown": 35
+    },
+    {
+      "id": "enraged",
+      "priority": 10,
+      "once": true,
+      "hysteresis": 0.1,
+      "cooldown_multiplier": 0.8,
+      "global_cast_cooldown": 20,
+      "condition": {
+        "self_hp_below": 0.5
+      }
+    }
+  ],
+  "spells": [
+    {
+      "_comment": "Phase 1 attack: active only while phase_one is active (>= 50% HP and not yet enraged).",
+      "spell": "irons_spellbooks:magic_missile",
+      "level": 3,
+      "weight": 4,
+      "role": "attack",
+      "phase": "phase_one",
+      "min_range": 2.0,
+      "max_range": 28.0,
+      "safety_radius": 1.5,
+      "windup": 8,
+      "cooldown": 60
+    },
+    {
+      "_comment": "Phase 1 secondary attack: ends cleanly when enraged begins.",
+      "spell": "irons_spellbooks:icicle",
+      "level": 3,
+      "weight": 3,
+      "role": "attack",
+      "phase": "phase_one",
+      "min_range": 3.0,
+      "max_range": 26.0,
+      "safety_radius": 1.5,
+      "windup": 10,
+      "cooldown": 80
+    },
+    {
+      "_comment": "Phase 2 offensive attack: replaces old 0.6 misuse of role=support for half-health damage spells.",
+      "spell": "irons_spellbooks:wither_skull",
+      "level": 4,
+      "weight": 5,
+      "role": "attack",
+      "phase": "enraged",
+      "min_range": 2.0,
+      "max_range": 30.0,
+      "safety_radius": 2.5,
+      "windup": 10,
+      "cooldown": 90
+    },
+    {
+      "_comment": "Phase 2 heavy burst: only fires against a live hostile target once enraged.",
+      "spell": "irons_spellbooks:firebolt",
+      "level": 4,
+      "weight": 4,
+      "role": "attack",
+      "phase": "enraged",
+      "min_range": 2.0,
+      "max_range": 32.0,
+      "safety_radius": 2.0,
+      "windup": 12,
+      "cooldown": 120
+    },
+    {
+      "_comment": "Unphased safe self-heal (no phase field): stays available in every phase when injured.",
+      "spell": "irons_spellbooks:heal",
+      "level": 4,
+      "weight": 2,
+      "role": "support",
+      "cooldown": 240,
+      "condition": {
+        "self_hp_below": 0.45
+      }
+    }
+  ]
+}

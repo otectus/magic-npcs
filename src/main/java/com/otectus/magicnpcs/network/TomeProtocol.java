@@ -338,7 +338,11 @@ public final class TomeProtocol {
         String safe = s == null ? "" : s;
         byte[] bytes = safe.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > maxBytes) {
-            safe = new String(bytes, 0, maxBytes, StandardCharsets.UTF_8);
+            int cut = Math.max(0, maxBytes);
+            while (cut > 0 && (bytes[cut] & 0xC0) == 0x80) {
+                cut--;
+            }
+            safe = new String(bytes, 0, cut, StandardCharsets.UTF_8);
         }
         buf.writeUtf(safe, maxBytes);
     }

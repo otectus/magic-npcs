@@ -1,6 +1,7 @@
 package com.otectus.magicnpcs.core.assignment;
 
 import com.otectus.magicnpcs.core.loadout.LoadoutEntry;
+import com.otectus.magicnpcs.core.loadout.LoadoutPhase;
 import com.otectus.magicnpcs.core.loadout.NativeAttackPolicy;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
 import net.minecraft.resources.ResourceLocation;
@@ -62,8 +63,35 @@ public record AssignmentPlan(
             boolean requireHeldItem,
             List<String> requiredItems,
             LoadoutEntry.HandRequirement requiredHand,
-            String conditionSignature
-    ) {}
+            String conditionSignature,
+            Double castChance,
+            String phase
+    ) {
+        public EffectiveSpellSignature(
+                ResourceLocation canonicalSpellId,
+                int level,
+                int weight,
+                double minRange,
+                double maxRange,
+                double safetyRadius,
+                LoadoutEntry.Role role,
+                String recipientMode,
+                String capabilityVerdict,
+                Integer cooldownTicks,
+                Double cooldownMultiplier,
+                Integer castTimeTicks,
+                Double castTimeMultiplier,
+                Integer windupTicks,
+                boolean requireHeldItem,
+                List<String> requiredItems,
+                LoadoutEntry.HandRequirement requiredHand,
+                String conditionSignature
+        ) {
+            this(canonicalSpellId, level, weight, minRange, maxRange, safetyRadius, role, recipientMode,
+                    capabilityVerdict, cooldownTicks, cooldownMultiplier, castTimeTicks, castTimeMultiplier,
+                    windupTicks, requireHeldItem, requiredItems, requiredHand, conditionSignature, null, null);
+        }
+    }
 
     public AssignmentPlan {
         effectiveSpells = effectiveSpells == null ? List.of() : List.copyOf(effectiveSpells);
@@ -104,7 +132,13 @@ public record AssignmentPlan(
                         other.loadout == null ? null : other.loadout.equipment())
                 && Objects.equals(
                         loadout == null ? NativeAttackPolicy.COEXIST : loadout.nativeAttack(),
-                        other.loadout == null ? NativeAttackPolicy.COEXIST : other.loadout.nativeAttack());
+                        other.loadout == null ? NativeAttackPolicy.COEXIST : other.loadout.nativeAttack())
+                && Objects.equals(
+                        loadout == null ? null : loadout.globalCastCooldownTicks(),
+                        other.loadout == null ? null : other.loadout.globalCastCooldownTicks())
+                && Objects.equals(
+                        loadout == null ? List.of() : loadout.phases(),
+                        other.loadout == null ? List.of() : other.loadout.phases());
     }
 
     public static AssignmentPlan inactive(SourceKind kind, ResourceLocation schoolId,
@@ -127,6 +161,26 @@ public record AssignmentPlan(
                                             double desiredMaxMana,
                                             double desiredManaRegen,
                                             List<EffectiveSpellSignature> effectiveSpells) {
+        return computeFingerprint(sourceKind, schoolId, sourceId, roleId, activeLessonId,
+                goalPriority, usesLookFlag, allowMovementGoal, allowSelfDefenseGoal, suppressNativeAttack,
+                desiredMaxMana, desiredManaRegen, effectiveSpells, null, List.of());
+    }
+
+    public static String computeFingerprint(SourceKind sourceKind,
+                                            ResourceLocation schoolId,
+                                            ResourceLocation sourceId,
+                                            ResourceLocation roleId,
+                                            ResourceLocation activeLessonId,
+                                            int goalPriority,
+                                            boolean usesLookFlag,
+                                            boolean allowMovementGoal,
+                                            boolean allowSelfDefenseGoal,
+                                            boolean suppressNativeAttack,
+                                            double desiredMaxMana,
+                                            double desiredManaRegen,
+                                            List<EffectiveSpellSignature> effectiveSpells,
+                                            Integer globalCastCooldownTicks,
+                                            List<LoadoutPhase> phases) {
         StringBuilder sb = new StringBuilder(256);
         sb.append(sourceKind).append('|').append(schoolId).append('|').append(sourceId)
                 .append('|').append(roleId).append('|').append(activeLessonId)
@@ -135,6 +189,8 @@ public record AssignmentPlan(
                 .append('|').append(suppressNativeAttack)
                 .append('|').append(Double.doubleToLongBits(desiredMaxMana))
                 .append('|').append(Double.doubleToLongBits(desiredManaRegen))
+                .append('|').append(globalCastCooldownTicks)
+                .append('|').append(phases == null ? List.of() : phases)
                 .append('|');
         for (EffectiveSpellSignature s : effectiveSpells) {
             sb.append(s).append(';');

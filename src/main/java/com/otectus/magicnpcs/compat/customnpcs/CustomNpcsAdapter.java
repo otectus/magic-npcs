@@ -158,10 +158,10 @@ public final class CustomNpcsAdapter implements NpcAdapter {
 
     // --- relationships ------------------------------------------------------------------------------
 
-    /** Allies exist only while {@code respectFactions} is on; with it off there is nothing to consult. */
+    /** Always true so owner protection holds even when {@code respectFactions} is off. */
     @Override
     public boolean tracksAllies() {
-        return MagicNpcsConfig.customNpcsRespectFactions();
+        return true;
     }
 
     /**

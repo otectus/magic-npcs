@@ -348,4 +348,25 @@ class LoadoutParseTest {
         assertEquals(LoadoutRecord.Status.REJECTED, record.status());
         assertEquals(1, withCode(record, "UNKNOWN_ENTITY_TYPE").size());
     }
+
+    @Test
+    void globalCastCooldownParsesValidatesAndRoundTrips() {
+        SpellcasterLoadout loadout = parse("""
+                {
+                  "entity_type": "minecraft:skeleton",
+                  "global_cast_cooldown": 60,
+                  "spells": [ { "spell": "irons_spellbooks:magic_missile" } ]
+                }""");
+        assertEquals(60, loadout.globalCastCooldownTicks());
+        assertEquals(60, LoadoutJson.toJson(loadout).get("global_cast_cooldown").getAsInt());
+
+        LoadoutRecord negative = parse("""
+                {
+                  "entity_type": "minecraft:skeleton",
+                  "global_cast_cooldown": -10,
+                  "spells": [ { "spell": "irons_spellbooks:magic_missile" } ]
+                }""", RegistryChecks.OFFLINE);
+        assertEquals(LoadoutRecord.Status.REJECTED, negative.status());
+        assertEquals(1, withCode(negative, "GLOBAL_CAST_COOLDOWN_NEGATIVE").size());
+    }
 }

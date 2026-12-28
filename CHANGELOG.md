@@ -1,7 +1,51 @@
 # Changelog
 
 All notable changes to Magic NPCs are documented here. Versions follow
-`MAJOR.MINOR.PATCH`; this is a pre-1.0 line.
+`MAJOR.MINOR.PATCH`.
+
+## [1.0.0] — 2026-12-25 — Dual-Loader Parity (Forge 1.20.1 & NeoForge 1.21.1) & MCA: Kingdoms Commissioning
+
+First 1.0.0 stable release bringing full **Forge 1.20.1 (Java 17)** and native **NeoForge 1.21.1 (Java 21)** feature, schema, config, localization, add-on manifest, and runtime verification parity, plus optional **MCA: Kingdoms** settlement mage commissioning and Runecraft-ready balanced role samples.
+
+### Added
+
+- **Native NeoForge 1.21.1 Full Parity (`neoforge-1.21.1/`, Java 21, NeoForge 21.1.268).** Ships native ModDevGradle builds with `CustomPacketPayload` + `StreamCodec` networking, `ModConfigSpec`, `SavedData.Factory` with `HolderLookup.Provider`, singular 1.21.1 datapack folders (`recipe/`, `advancement/`, `tags/item/`, `pack_format: 48`), all `0.9.4` casting/performance/phased-encounter/telemetry/add-on-manifest systems, and all optional integrations (`Iron's 3.15.0–3.16.5`, `MCA Reborn 7.8.5+1.21.1`, `Villager Recruits 1.15.2`, `Easy NPC 7.11.0/7.24.0`, `CustomNPCs-Unofficial 1.21.1.20241226`, and all five Runecraft MCA companions).
+- **Automated Dual-Loader Parity Verification (`tools/check_loader_parity.py`).** Audits version metadata, all 140 config keys, all 334 localization keys, all 35 documented commands, shipped `field_lessons`, `resident_roles`, `spellcasters`, all 12 `builtin_addon_manifests/*.json`, all 112 Iron's `SpellManifest` rows, datapack schema classes, all 12 `datapack_samples/` (`pack_format` 15 vs 48), public API classes, unit test suites, and GameTest coverage across both loaders.
+- **Optional MCA: Kingdoms Settlement Mage Commissioning (`/magicnpcs commission <targets> <school>`).**
+  - Lets players with verified live `SettlementAuthorityView` authority (`MILITARY_SITES`, `LOCAL`, or `REALM`) and optional role/school/rank/item-cost rules (`[kingdoms]` server config) commission eligible MCA guards/archers and owned Villager Recruits into a configured magic school without bypassing MCA trust, Recruit live ownership, `allow_training`, edit locks, or custody checks.
+  - Exposes `"mage_commissioning"` capability on `KingdomsBridge` and remains fully dormant when MCA: Kingdoms is absent or `integration.kingdoms = false`.
+- **Balanced Runecraft & Standalone Role Sample (`datapack_samples/12_runecraft_roles/`).** Four ready-to-drop loadouts (`recruit_battlemage`, `mca_warden_pyromancer`, `mca_sentry_cryomancer`, `frontier_hedge_mage`) using `global_cast_cooldown`, `allow_training: true`, role-scoped `npc_traits`, and `native_attack: yield`/`coexist`.
+
+## [0.9.4] — 2026-12-25 — Casting cadence, performance, phased encounters, and verified add-on coverage
+
+A stability, performance, and pack-authoring maintenance baseline addressing community feedback on
+0.6 → 0.9.x multi-spell cast cadence, server tick cost, half-health phased offensive encounters,
+diagnostics, and out-of-the-box Iron's add-on spell support.
+
+### Added
+
+- **Opt-in shared per-caster recovery floor (`balance.globalCastCooldownTicks` & per-loadout `global_cast_cooldown`).** Spaces consecutive casts across *different* spells on high-regen multi-spell loadouts without weakening per-spell cooldowns (default `0` for full backward compatibility; persisted durably in `magicnpcs_field`; enforced uniformly across AI and detached/scripted casts; phase > loadout > server config precedence).
+- **Bounded opt-in casting telemetry & `/magicnpcs trace <on|off|status|recent|clear>`.** Always-on lock-free atomic counters plus an opt-in 512-event ring buffer and 2,048-tick MSPT percentile sampler (`mean`, `p50`, `p95`, `p99`, `max`), per-caster/per-spell cadence stats, LineOfFire scan counts, and economy dirty-write counts with zero normal-server log spam.
+- **Per-spell runtime exception backoff (`[SPELL_ERROR_BACKOFF]`).** Isolates a repeatedly throwing add-on spell on a bounded exponential backoff (`40t → 80t → 160t → 320t → 600t` cap) without disabling the caster's other spells, cleared automatically on successful completion.
+- **First-class phased offensive encounters (`self_hp_at_or_above`, `target_hp_at_or_above`, optional declarative `phases`).**
+  - Adds backward-compatible inverse health predicates (`self_hp_at_or_above`, `target_hp_at_or_above`) with parse-time contradictory-range rejection (`CONTRADICTORY_HP_RANGE`) while keeping the out-of-combat support anti-loop floor intact.
+  - Adds optional declarative `"phases"` (`id`, `priority`, `condition`, `once`, `hysteresis`, `cooldown_multiplier`, `global_cast_cooldown`) and per-spell `"phase"` tags with deterministic priority + declaration-order resolution. Phase transitions never interrupt active casts and never reset mana or active cooldowns.
+  - Ships standalone runnable sample [`datapack_samples/11_phased_boss/`](datapack_samples/11_phased_boss/README.md) and a 0.6 → 0.9.4 migration guide in [`docs/CASTING_AND_COMBAT.md`](docs/CASTING_AND_COMBAT.md).
+- **Shipped verified built-in add-on spell manifests (`BuiltinAddonManifests`, 401 rows across 12 add-ons).** Empirically audited via real in-game `RESOLVE` and `CAST` runs on Iron's `1.20.1-3.16.4` for `iss_elden_ring` (33), `aether_spellbooks` (16 supported / 1 `PLAYER_ONLY`), `dnmmod` (25 / 1 `SPECIAL_PREPARATION`), `eclipse_arcana` (116 / 6 unsafe), `gtbcs_geomancy_plus` (12 / 1 `UTILITY_NON_COMBAT`), `somakespells` (69 / 3 unsafe), `iss_magicfromtheeast` (21 / 1 `SPECIAL_PREPARATION`), `xzcnox_spell_extension` 1.0.0 (20), `traveloptics` (47 / 5 unsafe), `darkdoppelganger` (2), `wizardshelp` (9), and `dacxirons` (13). Evaluated strictly at Tier 3 so `spells.capabilityOverrides` (Tier 1) and datapack `data/<ns>/spell_manifests/*.json` (Tier 2) always win, verified unsafe spells stay refused even under `trustedNamespaces`, and unlisted spells remain `UNVERIFIED` by default.
+
+### Changed
+
+- **Hot-path performance & bounded server work.**
+  - Added same-tick geometry-aware `LineOfFire` scan caching, tightened `TARGET_BLAST`/`CASTER_AOE` search boxes, hoisted `MobCompatHook` lookup out of per-entity predicates, and moved non-effect intermediate `LONG`/`CONTINUOUS` channel corridor checks to a 4-tick cadence while keeping full live corridor checks on initial admission and every `enterEffect()` release tick (`-64%` to `-68%` `LineOfFire` scans on 40-block multi-spell arenas).
+  - Eliminated per-10-tick `goalSelector` linear scans on non-managed/reconciled mobs in `IronsSpellcasterHandler.onLivingTick` and avoided calling `SavedData.setDirty()` on unchanged mana snapshots (`-62%` to `-91%` dirty writes; 20-caster Death Tome soak p99 MSPT reduced from `51.98 ms` to `35.46 ms`).
+  - Added zero-allocation `NpcAdapters.resolve` fast path for 0/1 matching adapters and guarded `onConfigReload` with `srv.isRunning() && !srv.isStopped()`.
+- **Actionable diagnostics across commands & School Tome.**
+  - `/magicnpcs validate`, `/magicnpcs why`, and `/magicnpcs loadout` now explicitly diagnose legacy offensive `role: "support"` entries as `[INVALID_SUPPORT_ROLE]` with 0.6 → 0.9.4 migration guidance, group repeated spell issues cleanly, show active encounter phases, `[PHASE_INACTIVE]`, `[SHARED_COOLDOWN]`, `[SPELL_ERROR_BACKOFF]`, `[FILTERED_BY_CONFIG]`, and per-spell capability + provenance.
+  - `/magicnpcs spells` adds capability and `[FILTERED_BY_CONFIG]` status; `/magicnpcs school pool <school>` prints a grouped drop-reason breakdown; `/magicnpcs config` reports built-in add-on manifest totals and `globalCastCooldownTicks`; School Tome Inspect reflects shared/guard recovery via `longestRelevantCooldown` and surfaces `message.magicnpcs.no_spells` when a school or loadout yields no castable spells.
+
+### Fixed
+
+- **Fixed `/magicnpcs audit spells ... cast` dummy self-cancellation and report filename collisions.** `SpellAuditRun` previously set `NoAI` on its audit caster dummy (causing `MobCastSession`'s live safety continuation check to cancel casts on tick 1 as `CASTER_UNAVAILABLE`) and used second-precision timestamps without namespace/mode slugs (causing consecutive fast audits to overwrite each other's reports). Both are fixed and `NoGravity` is enabled on audit dummies for reliable line-of-sight geometry.
 
 ## [0.9.3] — 2026-12-23 — MCA 7.7.6+ compatibility, mutual Activities coordination, and manifest reload fixes
 

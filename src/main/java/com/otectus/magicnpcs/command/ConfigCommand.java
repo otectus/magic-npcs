@@ -96,6 +96,10 @@ public final class ConfigCommand {
         row(src, "CustomNPCs", CustomNpcsCompat.statusLine(), customNpcsColour());
         row(src, "mob-cast manifest", SpellManifest.verifiedCount() + " spells verified against Iron's "
                 + SpellManifest.VERIFIED_AGAINST, ChatFormatting.WHITE);
+        row(src, "built-in add-on manifests",
+                com.otectus.magicnpcs.core.spell.BuiltinAddonManifests.spellCount() + " spells across "
+                        + com.otectus.magicnpcs.core.spell.BuiltinAddonManifests.addonCount() + " add-on(s)",
+                ChatFormatting.WHITE);
         // Manifest rows with no registered spell (stale after an Iron's update) and registered
         // Iron's spells the manifest never lists; computed once at server start.
         row(src, "manifest vs registry", ManifestReconciler.summary(),
@@ -130,8 +134,9 @@ public final class ConfigCommand {
                 ChatFormatting.WHITE);
         row(src, "balance.decisionIntervalTicks",
                 String.valueOf(MagicNpcsConfig.DECISION_INTERVAL_TICKS.get()), ChatFormatting.WHITE);
-        row(src, "balance.cooldownMultiplier / minCooldownTicks",
-                MagicNpcsConfig.COOLDOWN_MULTIPLIER.get() + " / " + MagicNpcsConfig.MIN_COOLDOWN_TICKS.get(),
+        row(src, "balance.cooldownMultiplier / minCooldownTicks / globalCastCooldownTicks",
+                MagicNpcsConfig.COOLDOWN_MULTIPLIER.get() + " / " + MagicNpcsConfig.MIN_COOLDOWN_TICKS.get()
+                        + " / " + MagicNpcsConfig.globalCastCooldownTicks(),
                 ChatFormatting.WHITE);
         row(src, "balance.manaMultiplier / regenMultiplier",
                 MagicNpcsConfig.MANA_MULTIPLIER.get() + " / " + MagicNpcsConfig.REGEN_MULTIPLIER.get(),
@@ -182,7 +187,7 @@ public final class ConfigCommand {
         // --- compat toggles --------------------------------------------------------------------
         header(src, "compat (config/magicnpcs-common.toml)");
         for (String namespace : List.of("guardvillagers", "mca", "minecolonies", "easy_npc",
-                "humancompanions", "morevillagers", "villagersplus")) {
+                "customnpcs", "humancompanions", "morevillagers", "villagersplus")) {
             ResourceLocation probe = new ResourceLocation(namespace, "probe");
             boolean enabled = MagicNpcsConfig.isLoadoutEnabledFor(probe);
             boolean installed = MagicNpcsConfig.ownerModLoaded(probe);
@@ -228,9 +233,21 @@ public final class ConfigCommand {
             row(src, "  bridge[" + bs.modId() + "]", bs.describe(), c);
         }
 
-        // --- recruits --------------------------------------------------------------------------
-        header(src, "recruits");
+        // --- recruits & kingdoms ---------------------------------------------------------------
+        header(src, "recruits & kingdoms");
         row(src, "recruits.enabled", String.valueOf(MagicNpcsConfig.RECRUITS_INTEGRATION_ENABLED.get()),
+                ChatFormatting.WHITE);
+        row(src, "kingdoms.integration / mageCommissioning",
+                MagicNpcsConfig.integrationKingdomsEnabled() + " / "
+                        + MagicNpcsConfig.kingdomsMageCommissioningEnabled(),
+                ChatFormatting.WHITE);
+        row(src, "kingdoms.requiredAuthority / minRecruitRank / cost",
+                MagicNpcsConfig.kingdomsRequiredAuthority() + " / "
+                        + MagicNpcsConfig.kingdomsMinRecruitRank() + " / "
+                        + MagicNpcsConfig.kingdomsCostCount() + "x " + MagicNpcsConfig.kingdomsCostItem(),
+                ChatFormatting.WHITE);
+        row(src, "kingdoms.allowedMageSchools",
+                MagicNpcsConfig.kingdomsAllowedMageSchools().size() + " schools",
                 ChatFormatting.WHITE);
 
         // --- what needs what -------------------------------------------------------------------

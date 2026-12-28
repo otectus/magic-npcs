@@ -66,10 +66,8 @@ public final class CustomNpcsCompatGameTests {
      */
     @GameTest(template = "platform", timeoutTicks = 260, required = false)
     public static void casterGoalSurvivesAiRebuild(GameTestHelper helper) {
-        if (!PositiveProfile.require(helper, IronsCompat.MODID, "casterGoalSurvivesAiRebuild")) {
-            return;
-        }
-        if (!PositiveProfile.require(helper, CustomNpcsCompat.MODID, "casterGoalSurvivesAiRebuild")) {
+        if (!PositiveProfile.requireAll(helper, "casterGoalSurvivesAiRebuild",
+                IronsCompat.MODID, CustomNpcsCompat.MODID)) {
             return;
         }
         Mob npc = spawnNpc(helper, "casterGoalSurvivesAiRebuild");
@@ -347,10 +345,8 @@ public final class CustomNpcsCompatGameTests {
      */
     @GameTest(template = "platform", timeoutTicks = 120, required = false)
     public static void aVetoedCastCostsTheCasterNothing(GameTestHelper helper) {
-        if (!PositiveProfile.require(helper, IronsCompat.MODID, "aVetoedCastCostsTheCasterNothing")) {
-            return;
-        }
-        if (!PositiveProfile.require(helper, CustomNpcsCompat.MODID, "aVetoedCastCostsTheCasterNothing")) {
+        if (!PositiveProfile.requireAll(helper, "aVetoedCastCostsTheCasterNothing",
+                IronsCompat.MODID, CustomNpcsCompat.MODID)) {
             return;
         }
         Mob npc = spawnNpc(helper, "aVetoedCastCostsTheCasterNothing");
@@ -391,10 +387,8 @@ public final class CustomNpcsCompatGameTests {
      */
     @GameTest(template = "platform", timeoutTicks = 200, required = false)
     public static void anAcceptedCastAnnouncesOneStartAndOneEnding(GameTestHelper helper) {
-        if (!PositiveProfile.require(helper, IronsCompat.MODID, "anAcceptedCastAnnouncesOneStartAndOneEnding")) {
-            return;
-        }
-        if (!PositiveProfile.require(helper, CustomNpcsCompat.MODID, "anAcceptedCastAnnouncesOneStartAndOneEnding")) {
+        if (!PositiveProfile.requireAll(helper, "anAcceptedCastAnnouncesOneStartAndOneEnding",
+                IronsCompat.MODID, CustomNpcsCompat.MODID)) {
             return;
         }
         Mob npc = spawnNpc(helper, "anAcceptedCastAnnouncesOneStartAndOneEnding");
@@ -490,10 +484,9 @@ public final class CustomNpcsCompatGameTests {
     @GameTest(template = "platform", timeoutTicks = 160, required = false)
     public static void aScriptSuspensionBlocksCastingAndResumesWithoutResettingCooldowns(
             GameTestHelper helper) {
-        if (!PositiveProfile.require(helper, IronsCompat.MODID, "aScriptSuspensionBlocksCastingAndResumesWithoutResettingCooldowns")) {
-            return;
-        }
-        if (!PositiveProfile.require(helper, CustomNpcsCompat.MODID, "aScriptSuspensionBlocksCastingAndResumesWithoutResettingCooldowns")) {
+        if (!PositiveProfile.requireAll(helper,
+                "aScriptSuspensionBlocksCastingAndResumesWithoutResettingCooldowns",
+                IronsCompat.MODID, CustomNpcsCompat.MODID)) {
             return;
         }
         if (!MagicNpcsConfig.customNpcsScriptMutationsEnabled()) {

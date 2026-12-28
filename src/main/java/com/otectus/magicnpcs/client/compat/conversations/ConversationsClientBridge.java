@@ -52,6 +52,8 @@ public final class ConversationsClientBridge {
     private static final String OPT_CLASS = "dev.otectus.mcaconversations.api.v1.model.CinematicOptionSpec";
 
     private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
+    private static volatile Binding activeBinding;
+    private static volatile String detectedVersion = "";
 
     public record Binding(
             boolean operational,
@@ -136,13 +138,9 @@ public final class ConversationsClientBridge {
                     new Class<?>[]{b.spiInterface()},
                     (proxy, method, args) -> handleSpiCall(b, proxy, method.getName(), args));
             b.mhRegisterExtension().invoke(registry, spiProxy);
-
-            BridgeStatus.register(new BridgeStatus(
-                    MOD_ID, "MCA: Conversations",
-                    MagicNpcsConfig.integrationConversationsEnabled()
-                            ? BridgeStatus.State.ACTIVE : BridgeStatus.State.DISABLED,
-                    ver, Set.of("cinematic_ask_teacher"),
-                    MagicNpcsConfig.integrationConversationsEnabled() ? "" : "integration.conversations is false"));
+            activeBinding = b;
+            detectedVersion = ver;
+            refreshStatus();
             MagicNpcs.LOGGER.info("[magicnpcs] Registered cinematic Tome hint extension with MCA: Conversations {}.", ver);
         } catch (Throwable t) {
             BridgeStatus.register(new BridgeStatus(
@@ -189,6 +187,19 @@ public final class ConversationsClientBridge {
         };
     }
 
+    public static void refreshStatus() {
+        Binding b = activeBinding;
+        if (!REGISTERED.get() || b == null || !b.operational()) {
+            return;
+        }
+        boolean enabled = MagicNpcsConfig.integrationConversationsEnabled();
+        BridgeStatus.register(new BridgeStatus(
+                MOD_ID, "MCA: Conversations",
+                enabled ? BridgeStatus.State.ACTIVE : BridgeStatus.State.DISABLED,
+                detectedVersion, Set.of("cinematic_ask_teacher"),
+                enabled ? "" : "integration.conversations is false"));
+    }
+
     /**
      * Show ONLY in a 1-to-1 dialogue with no conflicting active scripted question, while holding
      * the School Tome in the main hand, and with integration + server field features enabled (§9 R14).
@@ -199,7 +210,8 @@ public final class ConversationsClientBridge {
         }
         if (TomeClientHandler.featureRevision() > 0
                 && (!TomeClientHandler.hasFeature(TomeProtocol.FEAT_FIELD_ENABLED)
-                || !TomeClientHandler.hasFeature(TomeProtocol.FEAT_TOME_ENABLED))) {
+                || !TomeClientHandler.hasFeature(TomeProtocol.FEAT_TOME_ENABLED)
+                || !TomeClientHandler.hasFeature(TomeProtocol.FEAT_CONVERSATIONS_ACTIVE))) {
             return false;
         }
         Minecraft mc = Minecraft.getInstance();

@@ -132,6 +132,16 @@ class SpellEligibilityTest {
     }
 
     @Test
+    void idleConditionWithOnlySelfHpAtOrAboveStillNeedsTheHurtGate() {
+        CastCondition floorOnly = new CastCondition(null, 0.5, null, null, null, null, null, null);
+        assertFalse(floorOnly.hasSelfHealthGate(),
+                "self_hp_at_or_above does not indicate the caster is wounded");
+        assertEquals(Verdict.SKIP, SpellEligibility.roleGate(
+                        LoadoutEntry.Role.SUPPORT, true, false, floorOnly, MATCHES, false, false, false),
+                "a full-health idle caster with self_hp_at_or_above must not loop out-of-combat support");
+    }
+
+    @Test
     void outOfCombatPathOpensOnlyWithSupportAndTheFeatureOn() {
         assertTrue(SpellEligibility.outOfCombatPathOpen(true, true));
         assertFalse(SpellEligibility.outOfCombatPathOpen(true, false),

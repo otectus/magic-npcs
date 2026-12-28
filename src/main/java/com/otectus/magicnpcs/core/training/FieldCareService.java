@@ -227,7 +227,8 @@ public final class FieldCareService {
             return false;
         }
         if (def.action() == LessonAction.PUT_OUT_FLAMES) {
-            return helper.isOnFire() && !helper.isInLava();
+            return helper.isOnFire() && !helper.isInLava()
+                    && !RecipientEligibility.isStandingInFireBlock(helper);
         }
         return helper.getHealth() < helper.getMaxHealth()
                 && RecipientEligibility.healthRatio(helper) <= def.effectiveThreshold()
@@ -298,25 +299,17 @@ public final class FieldCareService {
             if (recEcon != null && recEcon.recipientCareRemaining(now) > 0L) {
                 return false;
             }
-            // Re-verify live urgency condition right at entry (including MCA infirmary co-resident bonus).
+            // Re-verify live urgency condition right at entry (matching tryStartCare's threshold).
             if (care.action == LessonAction.DRESS_WOUNDS) {
                 double effectiveThreshold = def.effectiveThreshold();
-                if (recipient != helper && ActorPolicy.classify(helper) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
-                    boolean infirmaryCoResident = HostPolicyHooks.mca()
-                            .map(h -> h.isOperational() && h.homeHasBuilding(helper, "infirmary")
-                                    && h.areSameVillageResidents(helper, recipient))
-                            .orElse(false);
-                    if (infirmaryCoResident) {
-                        effectiveThreshold = Math.min(1.0D, effectiveThreshold + 0.10D);
-                    }
-                }
                 if (recipient.getHealth() >= recipient.getMaxHealth()
                         || RecipientEligibility.healthRatio(recipient) > effectiveThreshold
                         || RecipientEligibility.wasDamagedRecently(recipient, 60L)) {
                     return false;
                 }
             } else if (care.action == LessonAction.PUT_OUT_FLAMES) {
-                if (!recipient.isOnFire() || recipient.isInLava()) {
+                if (!recipient.isOnFire() || recipient.isInLava()
+                        || RecipientEligibility.isStandingInFireBlock(recipient)) {
                     return false;
                 }
             }
@@ -332,7 +325,9 @@ public final class FieldCareService {
             if (care.action == LessonAction.DRESS_WOUNDS) {
                 int amount = def.effectiveAmount();
                 // §8 R11: MCA completed infirmary raises nearby practical healing from 4 to 5 HP for co-residents!
-                if (recipient != helper && ActorPolicy.classify(helper) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
+                if (MagicNpcsConfig.mcaBuildingBenefits()
+                        && recipient != helper
+                        && ActorPolicy.classify(helper) == ActorPolicy.SubjectClass.MCA_RESIDENT) {
                     boolean infirmaryCoResident = HostPolicyHooks.mca()
                             .map(h -> h.isOperational() && h.homeHasBuilding(helper, "infirmary")
                                     && h.areSameVillageResidents(helper, recipient))

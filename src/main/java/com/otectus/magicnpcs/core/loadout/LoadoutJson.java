@@ -70,6 +70,16 @@ public final class LoadoutJson {
     public static final String CASTER_CHANCE = "caster_chance";
     /** Whether non-operators with edit authority may replace/stop/train an NPC using this loadout (0.9.2). */
     public static final String ALLOW_TRAINING = "allow_training";
+    /** Optional per-loadout shared per-caster recovery floor in ticks between any two spells (0.9.4). */
+    public static final String GLOBAL_CAST_COOLDOWN = "global_cast_cooldown";
+    /** Optional declarative encounter phases array (0.9.4 F-02). */
+    public static final String PHASES = "phases";
+    /** Optional phase id a spell entry belongs to (0.9.4 F-02). */
+    public static final String PHASE = "phase";
+    public static final String PHASE_ID = "id";
+    public static final String PHASE_PRIORITY = "priority";
+    public static final String PHASE_ONCE = "once";
+    public static final String PHASE_HYSTERESIS = "hysteresis";
     /** Explicit recipient family for a spell entry: enemy|self|ally|self_area (0.9.2). */
     public static final String RECIPIENT = "recipient";
     /** Maximum ally health ratio (0,1] for ally-healing entries (0.9.2). */
@@ -100,10 +110,12 @@ public final class LoadoutJson {
     /** No listed trait may be present. */
     public static final String TRAITS_NONE_OF = "none_of";
 
-    // Per-spell reactive condition (0.4.0).
+    // Per-spell reactive condition (0.4.0; inverse HP bounds added in 0.9.4).
     public static final String CONDITION = "condition";
     public static final String CON_SELF_HP_BELOW = "self_hp_below";
+    public static final String CON_SELF_HP_AT_OR_ABOVE = "self_hp_at_or_above";
     public static final String CON_TARGET_HP_BELOW = "target_hp_below";
+    public static final String CON_TARGET_HP_AT_OR_ABOVE = "target_hp_at_or_above";
     public static final String CON_ENEMIES_WITHIN = "enemies_within";
     public static final String CON_ENEMIES_RADIUS = "enemies_radius";
     public static final String CON_WHEN_RECENTLY_HURT = "when_recently_hurt";
@@ -137,6 +149,16 @@ public final class LoadoutJson {
         }
         if (loadout.allowTraining()) {
             o.addProperty(ALLOW_TRAINING, true);
+        }
+        if (loadout.globalCastCooldownTicks() != null) {
+            o.addProperty(GLOBAL_CAST_COOLDOWN, loadout.globalCastCooldownTicks());
+        }
+        if (loadout.phases() != null && !loadout.phases().isEmpty()) {
+            JsonArray phasesArr = new JsonArray();
+            for (LoadoutPhase phase : loadout.phases()) {
+                phasesArr.add(toJson(phase));
+            }
+            o.add(PHASES, phasesArr);
         }
         if (loadout.nativeAttack() != null && loadout.nativeAttack() != NativeAttackPolicy.COEXIST) {
             o.addProperty(NATIVE_ATTACK, loadout.nativeAttack().jsonValue());
@@ -294,6 +316,33 @@ public final class LoadoutJson {
         if (entry.selfThreshold() != null) {
             o.addProperty(SELF_THRESHOLD, entry.selfThreshold());
         }
+        if (entry.phase() != null && !entry.phase().isBlank()) {
+            o.addProperty(PHASE, entry.phase());
+        }
+        return o;
+    }
+
+    public static JsonObject toJson(LoadoutPhase p) {
+        JsonObject o = new JsonObject();
+        o.addProperty(PHASE_ID, p.id());
+        if (p.priority() != 0) {
+            o.addProperty(PHASE_PRIORITY, p.priority());
+        }
+        if (p.condition() != null && !p.condition().isEmpty()) {
+            o.add(CONDITION, toJson(p.condition()));
+        }
+        if (p.once()) {
+            o.addProperty(PHASE_ONCE, true);
+        }
+        if (p.hysteresis() > 0.0D) {
+            o.addProperty(PHASE_HYSTERESIS, p.hysteresis());
+        }
+        if (p.cooldownMultiplier() != null) {
+            o.addProperty(COOLDOWN_MULTIPLIER, p.cooldownMultiplier());
+        }
+        if (p.globalCastCooldownTicks() != null) {
+            o.addProperty(GLOBAL_CAST_COOLDOWN, p.globalCastCooldownTicks());
+        }
         return o;
     }
 
@@ -302,8 +351,14 @@ public final class LoadoutJson {
         if (c.selfHpBelow() != null) {
             o.addProperty(CON_SELF_HP_BELOW, c.selfHpBelow());
         }
+        if (c.selfHpAtOrAbove() != null) {
+            o.addProperty(CON_SELF_HP_AT_OR_ABOVE, c.selfHpAtOrAbove());
+        }
         if (c.targetHpBelow() != null) {
             o.addProperty(CON_TARGET_HP_BELOW, c.targetHpBelow());
+        }
+        if (c.targetHpAtOrAbove() != null) {
+            o.addProperty(CON_TARGET_HP_AT_OR_ABOVE, c.targetHpAtOrAbove());
         }
         if (c.enemiesWithin() != null) {
             o.addProperty(CON_ENEMIES_WITHIN, c.enemiesWithin());

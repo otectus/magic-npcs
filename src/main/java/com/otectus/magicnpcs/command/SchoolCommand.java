@@ -1,7 +1,6 @@
 package com.otectus.magicnpcs.command;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
@@ -11,12 +10,14 @@ import com.otectus.magicnpcs.core.SchoolReroll;
 import com.otectus.magicnpcs.core.diag.SchoolPoolReport;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.LoadoutResolution;
+import com.otectus.magicnpcs.core.training.KingdomsCommissionService;
 import com.otectus.magicnpcs.integration.irons.IronsSpellcasterHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
@@ -24,8 +25,10 @@ import net.minecraft.world.entity.Mob;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * {@code /magicnpcs school <set|info|reroll|clear|pool>} — manually (re)assign the magic school of
@@ -54,17 +57,34 @@ public final class SchoolCommand {
             new Usage.Line("/magicnpcs school auto <targets>", "undo a manual assignment; back to automatic"),
             new Usage.Line("/magicnpcs school pool [school]", "what a school's generated pool contains"));
 
-    /** The full {@code /magicnpcs school …} branch. */
+    private static int requiredPermission() {
+        return MagicNpcsConfig.SPEC.isLoaded() ? MagicNpcsConfig.SCHOOLS_COMMAND_PERMISSION.get() : 2;
+    }
+
+    private static boolean controlEnabled() {
+        return !MagicNpcsConfig.SPEC.isLoaded() || MagicNpcsConfig.SCHOOLS_COMMAND_ENABLED.get();
+    }
+
+    /** The full {@code /magicnpcs school …} branch (dynamically honoring {@code schools.control.commandEnabled}). */
     public static LiteralArgumentBuilder<CommandSourceStack> node() {
         LiteralArgumentBuilder<CommandSourceStack> node = Commands.literal("school")
-                .requires(src -> src.hasPermission(MagicNpcsConfig.SCHOOLS_COMMAND_PERMISSION.get()));
-        Usage.on(node, "/magicnpcs school needs a subcommand:", USAGE);
+                .requires(src -> src.hasPermission(requiredPermission()));
+        node.executes(ctx -> {
+            if (controlEnabled()) {
+                Usage.print(ctx.getSource(), "/magicnpcs school needs a subcommand:", USAGE);
+            } else {
+                Usage.print(ctx.getSource(),
+                        "/magicnpcs school is read-only here (schools.control.commandEnabled is false):",
+                        List.of(USAGE.get(USAGE.size() - 1)));
+            }
+            return com.mojang.brigadier.Command.SINGLE_SUCCESS;
+        });
 
-        node.then(withTargets(Commands.literal("set"),
+        node.then(withTargets(Commands.literal("set").requires(src -> controlEnabled()),
                         "/magicnpcs school set needs targets and a school:",
                         "/magicnpcs school set <targets> <school>")
                 .then(Commands.argument("targets", EntityArgument.entities())
-                        .then(Commands.argument("school", StringArgumentType.string())
+                        .then(Commands.argument("school", ResourceLocationArgument.id())
                                 .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
                                         MagicNpcsConfig.allowedSchoolIds().stream()
                                                 .map(ResourceLocation::toString), b))
@@ -78,14 +98,11 @@ public final class SchoolCommand {
     }
 
     /**
-     * The read-only {@code pool} branch on its own, for when {@code schools.control.commandEnabled} is
-     * off. That toggle is about stopping players <em>changing</em> schools; {@code pool} only reads,
-     * and the docs point at it as the first stop for "why can this school never be assigned", so
-     * disabling the command must not take the diagnostic with it.
+     * The read-only {@code pool} branch on its own, for callers building an explicit read-only tree.
      */
     public static LiteralArgumentBuilder<CommandSourceStack> poolOnlyNode() {
         LiteralArgumentBuilder<CommandSourceStack> node = Commands.literal("school")
-                .requires(src -> src.hasPermission(MagicNpcsConfig.SCHOOLS_COMMAND_PERMISSION.get()));
+                .requires(src -> src.hasPermission(requiredPermission()));
         Usage.on(node, "/magicnpcs school is read-only here (schools.control.commandEnabled is false):",
                 List.of(USAGE.get(USAGE.size() - 1)));
         return node.then(poolNode());
@@ -94,7 +111,7 @@ public final class SchoolCommand {
     private static LiteralArgumentBuilder<CommandSourceStack> poolNode() {
         return Commands.literal("pool")
                 .executes(ctx -> pool(ctx, null))
-                .then(Commands.argument("school", StringArgumentType.string())
+                .then(Commands.argument("school", ResourceLocationArgument.id())
                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
                                 MagicNpcsConfig.allowedSchoolIds().stream()
                                         .map(ResourceLocation::toString), b))
@@ -104,7 +121,8 @@ public final class SchoolCommand {
     /** A {@code <subcommand> <targets>} branch whose bare form prints usage instead of a syntax error. */
     private static LiteralArgumentBuilder<CommandSourceStack> simpleTargetNode(
             String name, com.mojang.brigadier.Command<CommandSourceStack> action) {
-        LiteralArgumentBuilder<CommandSourceStack> node = withTargets(Commands.literal(name),
+        LiteralArgumentBuilder<CommandSourceStack> node = withTargets(
+                Commands.literal(name).requires(src -> controlEnabled()),
                 "/magicnpcs school " + name + " needs a target selector:",
                 "/magicnpcs school " + name + " <targets>");
         return node.then(Commands.argument("targets", EntityArgument.entities()).executes(action));
@@ -123,7 +141,12 @@ public final class SchoolCommand {
 
     private static int set(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CommandSourceStack src = ctx.getSource();
-        ResourceLocation school = ResourceLocation.tryParse(StringArgumentType.getString(ctx, "school"));
+        if (!controlEnabled()) {
+            src.sendFailure(Component.literal("School assignment commands are disabled (schools.control.commandEnabled = false)."));
+            return 0;
+        }
+        ResourceLocation school = KingdomsCommissionService.normalizeSchoolId(
+                ResourceLocationArgument.getId(ctx, "school"), MagicNpcsConfig.allowedSchoolIds());
         if (school == null) {
             src.sendFailure(Component.literal("Invalid school id."));
             return 0;
@@ -148,6 +171,10 @@ public final class SchoolCommand {
 
     private static int reroll(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CommandSourceStack src = ctx.getSource();
+        if (!controlEnabled()) {
+            src.sendFailure(Component.literal("School assignment commands are disabled (schools.control.commandEnabled = false)."));
+            return 0;
+        }
         List<ResourceLocation> allowed = MagicNpcsConfig.allowedSchoolIds();
         if (allowed.isEmpty()) {
             src.sendFailure(Component.literal(
@@ -175,6 +202,10 @@ public final class SchoolCommand {
     }
 
     private static int clear(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        if (!controlEnabled()) {
+            ctx.getSource().sendFailure(Component.literal("School assignment commands are disabled (schools.control.commandEnabled = false)."));
+            return 0;
+        }
         int n = 0;
         for (Mob mob : mobs(ctx)) {
             IronsSpellcasterHandler.clearSchool(mob);
@@ -193,6 +224,10 @@ public final class SchoolCommand {
      * unrecoverable short of killing it.
      */
     private static int auto(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        if (!controlEnabled()) {
+            ctx.getSource().sendFailure(Component.literal("School assignment commands are disabled (schools.control.commandEnabled = false)."));
+            return 0;
+        }
         int n = 0;
         for (Mob mob : mobs(ctx)) {
             IronsSpellcasterHandler.resetSchoolToAuto(mob);
@@ -205,6 +240,10 @@ public final class SchoolCommand {
     }
 
     private static int info(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        if (!controlEnabled()) {
+            ctx.getSource().sendFailure(Component.literal("School assignment commands are disabled (schools.control.commandEnabled = false)."));
+            return 0;
+        }
         List<Mob> mobs = mobs(ctx);
         if (mobs.isEmpty()) {
             ctx.getSource().sendFailure(Component.literal("No mobs selected."));
@@ -251,12 +290,8 @@ public final class SchoolCommand {
 
     /** Parse the school argument first, so a typo reports "invalid id" instead of listing everything. */
     private static int poolForNamedSchool(CommandContext<CommandSourceStack> ctx) {
-        String raw = StringArgumentType.getString(ctx, "school");
-        ResourceLocation school = ResourceLocation.tryParse(raw);
-        if (school == null) {
-            ctx.getSource().sendFailure(Component.literal("'" + raw + "' is not a valid resource id."));
-            return 0;
-        }
+        ResourceLocation school = KingdomsCommissionService.normalizeSchoolId(
+                ResourceLocationArgument.getId(ctx, "school"), MagicNpcsConfig.allowedSchoolIds());
         return pool(ctx, school);
     }
 
@@ -290,6 +325,20 @@ public final class SchoolCommand {
             }
             if (only == null) {
                 continue; // the whole-pool view stays to one line per school
+            }
+            if (!report.drops().isEmpty()) {
+                Map<String, Integer> byReason = new LinkedHashMap<>();
+                for (SchoolPoolReport.Drop d : report.drops()) {
+                    byReason.merge(d.reason(), 1, Integer::sum);
+                }
+                StringBuilder breakdown = new StringBuilder("  dropped breakdown: ");
+                boolean first = true;
+                for (Map.Entry<String, Integer> e : byReason.entrySet()) {
+                    breakdown.append(first ? "" : ", ").append(e.getValue()).append("× ").append(e.getKey());
+                    first = false;
+                }
+                final String breakdownText = breakdown.toString();
+                src.sendSuccess(() -> Component.literal(breakdownText).withStyle(ChatFormatting.GOLD), false);
             }
             int shown = 0;
             for (SchoolPoolReport.Drop d : report.drops()) {

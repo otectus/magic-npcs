@@ -87,4 +87,22 @@ class PositiveProfileTest {
         assertEquals("1.20.1-3.15.0", pins.get("irons_spellbooks"));
         assertEquals("7.7.6+1.20.1", pins.get("mca"));
     }
+
+    /** MN-AUD-012: multi-mod requireAll/verdictForAll evaluates all required hosts atomically. */
+    @Test
+    void verdictForAllEvaluatesMultipleHostsAtomically() {
+        java.util.List<String> both = java.util.List.of(IRONS, CUSTOMNPCS);
+        // Under irons-floor (only IRONS required), present IRONS + absent CUSTOMNPCS must be a single SKIP, not RUN.
+        assertEquals(PositiveProfile.Verdict.SKIP,
+                PositiveProfile.verdictForAll(both, IRONS::equals, id -> "1.20.1-3.15.0",
+                        Set.of(IRONS), java.util.Map.of(IRONS, "1.20.1-3.15.0"), Set.of()));
+        // Under irons-customnpcs (both required), absent CUSTOMNPCS must be MISSING_REQUIRED.
+        assertEquals(PositiveProfile.Verdict.MISSING_REQUIRED,
+                PositiveProfile.verdictForAll(both, IRONS::equals, id -> "1.20.1-3.16.4",
+                        Set.of(IRONS, CUSTOMNPCS), java.util.Map.of(), Set.of()));
+        // When both hosts are loaded, verdictForAll returns RUN.
+        assertEquals(PositiveProfile.Verdict.RUN,
+                PositiveProfile.verdictForAll(both, id -> true, id -> "1.0",
+                        Set.of(IRONS, CUSTOMNPCS), java.util.Map.of(), Set.of()));
+    }
 }

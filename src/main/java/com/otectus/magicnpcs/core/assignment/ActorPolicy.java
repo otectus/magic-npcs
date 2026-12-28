@@ -4,6 +4,7 @@ import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import com.otectus.magicnpcs.core.adapter.NpcAdapters;
 import com.otectus.magicnpcs.core.caster.FrameworkEligibility;
+import com.otectus.magicnpcs.core.caster.ManagedCasterState;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.LoadoutResolution;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
@@ -54,6 +55,7 @@ public final class ActorPolicy {
         TEACH_MAGICAL,
         SUPPLY_WRAPS,
         ASSIGN_SCHOOL,
+        COMMISSION_SCHOOL,
         STOP_CASTING,
         RETURN_TO_AUTO,
         REMOVE_LESSON,
@@ -210,8 +212,8 @@ public final class ActorPolicy {
                     ? AuthorityVerdict.OK
                     : AuthorityVerdict.deny("message.magicnpcs.teacher.trust",
                             "requires >= ceil(F/2) hearts or immediate family");
-            case TEACH_PRACTICAL, TEACH_MAGICAL, SUPPLY_WRAPS, ASSIGN_SCHOOL, STOP_CASTING,
-                    RETURN_TO_AUTO, REMOVE_LESSON -> {
+            case TEACH_PRACTICAL, TEACH_MAGICAL, SUPPLY_WRAPS, ASSIGN_SCHOOL, COMMISSION_SCHOOL,
+                    STOP_CASTING, RETURN_TO_AUTO, REMOVE_LESSON -> {
                 if (isGuard) {
                     // §8 R11: stopping or changing guard magic/training requires F even for family.
                     yield hearts >= f
@@ -253,7 +255,11 @@ public final class ActorPolicy {
         }
         ResourceLocation type = EntityType.getKey(mob.getType());
         String ns = type == null ? "" : type.getNamespace();
-        if ("mca".equals(ns) || HostPolicyHooks.mca().map(h -> h.isMcaEntity(mob)).orElse(false)) {
+        if (HostPolicyHooks.mca().map(h -> h.isZombieVillagerEntity(mob)).orElse(false)
+                || ("mca".equals(ns) && type != null && type.getPath().contains("zombie"))) {
+            return SubjectClass.OTHER_MOB;
+        }
+        if ("mca".equals(ns) || HostPolicyHooks.mca().map(h -> h.isVillagerEntity(mob)).orElse(false)) {
             return SubjectClass.MCA_RESIDENT;
         }
         if ("recruits".equals(ns)) {
@@ -324,7 +330,7 @@ public final class ActorPolicy {
         ResourceLocation type = EntityType.getKey(mob.getType());
         boolean isMcaNs = type != null && "mca".equals(type.getNamespace());
         boolean typeDisabled = type != null && MagicNpcsConfig.isEntityTypeDisabled(type);
-        boolean compatEnabled = type == null || MagicNpcsConfig.isLoadoutEnabledFor(type);
+        boolean compatEnabled = isActorIntegrationEnabled(type);
 
         boolean mcaOperational = HostPolicyHooks.mca().map(HostPolicyHooks.McaHook::isOperational).orElse(false);
         boolean mcaQuarantined = HostPolicyHooks.mca().map(HostPolicyHooks.McaHook::isQuarantined).orElse(false);
@@ -353,6 +359,26 @@ public final class ActorPolicy {
                     "message.magicnpcs.refuse.not_adult", "baby villagers are protected");
         }
         return EligibilityVerdict.OK;
+    }
+
+    /**
+     * Actor-level integration gate: first-class authored frameworks ({@code easy_npc}, {@code customnpcs})
+     * are governed by their dedicated integration switches ({@code integrations.easyNpcEnabled} and
+     * {@code customnpcs.bridgeEnabled}, while {@code compat.easynpc} / {@code compat.customnpcs} gate
+     * datapack loadouts in {@code LoadoutManager}). Other compat-managed namespaces use {@code compat.<ns>}.
+     */
+    private static boolean isActorIntegrationEnabled(ResourceLocation type) {
+        if (type == null) {
+            return true;
+        }
+        String ns = type.getNamespace();
+        if ("easy_npc".equals(ns)) {
+            return !MagicNpcsConfig.SPEC.isLoaded() || MagicNpcsConfig.EASYNPC_INTEGRATION_ENABLED.get();
+        }
+        if ("customnpcs".equals(ns)) {
+            return MagicNpcsConfig.customNpcsBridgeEnabled();
+        }
+        return MagicNpcsConfig.isLoadoutEnabledFor(type);
     }
 
     /** True if {@code player} is a Forge {@link FakePlayer} (automation denied for training/credit). */
@@ -482,7 +508,7 @@ public final class ActorPolicy {
             return AuthorityVerdict.OK;
         }
         if (isMutatingAction(action)) {
-            return decideEditLock(player.getUUID(), subject.level().getGameTime(),
+            return decideEditLock(player.getUUID(), ManagedCasterState.gameTime(subject),
                     lockOwner, lockUntil, lastEditAt, isOp);
         }
         return AuthorityVerdict.OK;
@@ -522,12 +548,14 @@ public final class ActorPolicy {
         }
 
         // Kingdoms military-site authority check for guard edits in governed settlements (§9 R14).
+        // COMMISSION_SCHOOL evaluates configurable Kingdoms authority modes in KingdomsCommissionService.
         UUID settlementId = null;
-        if (isGuard && isMutatingAction(action) && action != ActionKind.SUPPLY_WRAPS) {
+        if (isGuard && isMutatingAction(action)
+                && action != ActionKind.SUPPLY_WRAPS && action != ActionKind.COMMISSION_SCHOOL) {
             Optional<HostPolicyHooks.KingdomsHook> kingdoms = HostPolicyHooks.kingdoms();
             if (kingdoms.isPresent()) {
                 HostPolicyHooks.KingdomsHook.GuardAuthority auth =
-                        kingdoms.get().checkGuardEditAuthority(player, sl, subject.blockPosition());
+                        kingdoms.get().checkGuardEditAuthority(player, sl, subject);
                 if (auth.blocked()) {
                     return AuthorityVerdict.deny(auth.reasonKey(), "Kingdoms settlement authority required");
                 }
@@ -536,7 +564,7 @@ public final class ActorPolicy {
         }
 
         if (isMutatingAction(action) && action != ActionKind.SUPPLY_WRAPS) {
-            AuthorityVerdict lock = decideEditLock(player.getUUID(), sl.getGameTime(),
+            AuthorityVerdict lock = decideEditLock(player.getUUID(), ManagedCasterState.gameTime(subject),
                     lockOwner, lockUntil, lastEditAt, isOp);
             if (!lock.allowed()) {
                 return lock;
@@ -560,7 +588,7 @@ public final class ActorPolicy {
             return AuthorityVerdict.deny("message.magicnpcs.owner", "only this recruit's live commander may manage it");
         }
         if (isMutatingAction(action) && action != ActionKind.SUPPLY_WRAPS) {
-            AuthorityVerdict interval = decideEditLock(player.getUUID(), subject.level().getGameTime(),
+            AuthorityVerdict interval = decideEditLock(player.getUUID(), ManagedCasterState.gameTime(subject),
                     null, 0L, lastEditAt, isOp);
             if (!interval.allowed()) {
                 return interval;
@@ -590,7 +618,7 @@ public final class ActorPolicy {
         if (subject instanceof TamableAnimal pet && pet.isOrderedToSit() && !MagicNpcsConfig.sittingPetsMayCast()) {
             return AuthorityVerdict.deny("message.magicnpcs.refuse.host_veto", "sitting pet cannot be modified");
         }
-        return decideEditLock(player.getUUID(), subject.level().getGameTime(), null, 0L, lastEditAt, isOp);
+        return decideEditLock(player.getUUID(), ManagedCasterState.gameTime(subject), null, 0L, lastEditAt, isOp);
     }
 
     private static AuthorityVerdict authorizeAuthored(ServerPlayer player, Mob subject, ActionKind action, boolean isOp) {
@@ -624,8 +652,8 @@ public final class ActorPolicy {
 
     public static boolean isMutatingAction(ActionKind action) {
         return switch (action) {
-            case TEACH_PRACTICAL, TEACH_MAGICAL, SUPPLY_WRAPS, ASSIGN_SCHOOL, STOP_CASTING,
-                    RETURN_TO_AUTO, REMOVE_LESSON -> true;
+            case TEACH_PRACTICAL, TEACH_MAGICAL, SUPPLY_WRAPS, ASSIGN_SCHOOL, COMMISSION_SCHOOL,
+                    STOP_CASTING, RETURN_TO_AUTO, REMOVE_LESSON -> true;
             default -> false;
         };
     }
@@ -633,8 +661,8 @@ public final class ActorPolicy {
     /** True if the action acquires the shared public-helper 1,200-tick training lock (§5 R01). */
     public static boolean acquiresTrainingLock(ActionKind action) {
         return switch (action) {
-            case TEACH_PRACTICAL, TEACH_MAGICAL, ASSIGN_SCHOOL, STOP_CASTING,
-                    RETURN_TO_AUTO, REMOVE_LESSON -> true;
+            case TEACH_PRACTICAL, TEACH_MAGICAL, ASSIGN_SCHOOL, COMMISSION_SCHOOL,
+                    STOP_CASTING, RETURN_TO_AUTO, REMOVE_LESSON -> true;
             default -> false;
         };
     }

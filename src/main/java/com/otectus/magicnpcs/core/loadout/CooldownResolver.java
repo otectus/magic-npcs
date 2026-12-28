@@ -42,26 +42,39 @@ public final class CooldownResolver {
      */
     public static int resolve(Integer explicitTicks, Double perSpellMult, double globalMult,
                               int baseCooldown, int floor) {
+        return resolve(explicitTicks, perSpellMult, globalMult, null, baseCooldown, floor);
+    }
+
+    /**
+     * @param explicitTicks per-spell {@code cooldown} in ticks, or {@code null} to fall through
+     * @param perSpellMult  per-spell {@code cooldown_multiplier}, or {@code null} to use {@code globalMult}
+     * @param globalMult    global {@code balance.cooldownMultiplier}
+     * @param phaseMult     active encounter phase {@code cooldown_multiplier}, applied multiplicatively
+     *                      after the base/explicit/per-spell/global resolution (or {@code null} when none)
+     * @param baseCooldown  the spell's Iron's default cooldown in ticks ({@code AbstractSpell#getSpellCooldown})
+     * @param floor         {@code balance.minCooldownTicks}, a hard floor applied to every result
+     * @return the effective cooldown in ticks, never below {@code floor}
+     */
+    public static int resolve(Integer explicitTicks, Double perSpellMult, double globalMult,
+                              Double phaseMult, int baseCooldown, int floor) {
         int safeFloor = Math.max(0, floor);
+        double rawTicks;
         if (explicitTicks != null) {
-            return Math.max(explicitTicks, safeFloor);
+            rawTicks = explicitTicks.doubleValue();
+        } else {
+            double mult = perSpellMult != null ? perSpellMult : globalMult;
+            if (!Double.isFinite(mult) || mult < 0.0) {
+                return safeFloor;
+            }
+            rawTicks = (double) baseCooldown * mult;
         }
-        double mult = perSpellMult != null ? perSpellMult : globalMult;
-        if (!Double.isFinite(mult) || mult < 0.0) {
-            // NaN, ±infinity and a negative multiplier have no cooldown they could mean. Answering
-            // the floor is the conservative reading — a spell nobody can describe the rest of does
-            // not get to be the fastest spell in the game — and the parser has already complained
-            // about the value, so this is a second line of defence rather than the only report.
-            return safeFloor;
+        if (phaseMult != null) {
+            if (!Double.isFinite(phaseMult) || phaseMult < 0.0) {
+                return safeFloor;
+            }
+            rawTicks *= phaseMult;
         }
-        // Saturating, and BEFORE the narrowing cast. This is the MN-017 defect: a 30,000,000-tick
-        // base at multiplier 100 is 3e9, which does not fit in an int, and (int) Math.round wrapped
-        // it to a large negative number that Math.max then replaced with the floor. A deliberately
-        // enormous cooldown became the shortest one allowed - a positive number made the spell
-        // faster. Computing in double and clamping to Integer.MAX_VALUE keeps "effectively never"
-        // meaning effectively never, and ManagedCasterState holds the resulting deadline as a long
-        // so the saturation is not simply relocated into the deadline arithmetic.
-        double scaled = Math.round((double) baseCooldown * mult);
+        double scaled = Math.round(rawTicks);
         if (scaled >= Integer.MAX_VALUE) {
             return Integer.MAX_VALUE;
         }

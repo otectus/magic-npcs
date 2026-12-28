@@ -14,6 +14,7 @@ import com.otectus.magicnpcs.core.caster.CasterMovementGoal;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
 import com.otectus.magicnpcs.core.caster.ReconcileReason;
 import com.otectus.magicnpcs.core.caster.ReconcileResult;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.loadout.LoadoutEquipment;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.NativeAttackPolicy;
@@ -133,6 +134,23 @@ public final class CasterReconciler {
 
             if (state != null || result.outcome() != ReconcileResult.Outcome.NOT_APPLICABLE) {
                 ManagedCasterState.of(mob).recordResult(result);
+            } else if (NpcAdapters.resolve(mob).schoolAssignable(mob)) {
+                // Track initial rank/level on progression NPCs (Recruits / Easy NPC) even below minRankToCast
+                // so checkPeriodicRefresh detects promotions into caster eligibility (A11 / R13).
+                ManagedCasterState st = ManagedCasterState.of(mob);
+                st.setLastKnownAdapterLevel(NpcAdapters.resolve(mob).level(mob));
+                st.recordResult(result);
+            }
+            if (result.outcome() != ReconcileResult.Outcome.NOT_APPLICABLE) {
+                if (CastTelemetry.isTraceEnabled()) {
+                    CastTelemetry.recordReconcile(ManagedCasterState.gameTime(mob), mob.getUUID(),
+                            String.valueOf(EntityType.getKey(mob.getType())),
+                            result.outcome().name(), result.reason().name(),
+                            LoadoutManager.generation(),
+                            ctx == null ? 0 : ctx.leases().activeLeaseCount());
+                } else {
+                    CastTelemetry.recordReconcile(0L, null, null, result.outcome().name(), null, 0, 0);
+                }
             }
             if (MagicNpcsConfig.debugLogging() && result.outcome() != ReconcileResult.Outcome.NOT_APPLICABLE) {
                 MagicNpcs.LOGGER.info("[reconcile:{}] {} — {}", reason.name().toLowerCase(Locale.ROOT),

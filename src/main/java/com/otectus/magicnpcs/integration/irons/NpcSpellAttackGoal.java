@@ -18,6 +18,7 @@ import com.otectus.magicnpcs.core.loadout.CastCondition;
 import com.otectus.magicnpcs.core.loadout.CooldownResolver;
 import com.otectus.magicnpcs.core.loadout.LoadoutEntry;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
+import com.otectus.magicnpcs.core.loadout.LoadoutPhase;
 import com.otectus.magicnpcs.core.loadout.NativeAttackPolicy;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
@@ -424,6 +425,14 @@ public class NpcSpellAttackGoal extends Goal {
         endAttempt();
     }
 
+    /** Terminate any live AI cast or windup lease when the caster unloads or dies. */
+    void cancelForUnloadOrDeath() {
+        if (session != null && session.isRunning()) {
+            session.cancel(MobCastSession.CancelReason.CASTER_UNAVAILABLE);
+        }
+        endAttempt();
+    }
+
     private void beginCast() {
         boolean wasOutOfCombat = chosen.hostileContext() == null && chosen.intent().isSupport();
         // For Clear shot with windup < 4, ensure the second check didn't somehow get skipped.
@@ -453,12 +462,18 @@ public class NpcSpellAttackGoal extends Goal {
                 expectedRevision,
                 lessonKey);
 
-        CastCoordinator.Outcome outcome = CastCoordinator.accept(
-                request,
-                windupLease,
-                resolveCastTime(chosen.resolved()),
-                resolveCooldown(chosen.resolved()),
-                chosen.lessonCooldown());
+        CastCoordinator.Outcome outcome;
+        try {
+            outcome = CastCoordinator.accept(
+                    request,
+                    windupLease,
+                    resolveCastTime(chosen.resolved()),
+                    resolveCooldown(chosen.resolved()),
+                    chosen.lessonCooldown());
+        } catch (RuntimeException | LinkageError ex) {
+            endAttempt();
+            throw ex;
+        }
 
         if (!outcome.accepted()) {
             if (MagicNpcsConfig.debugLogging()) {
@@ -580,7 +595,12 @@ public class NpcSpellAttackGoal extends Goal {
         ManagedCasterState state = state();
         NpcAdapter npcAdapter = adapter();
         long now = ManagedCasterState.gameTime(mob);
+        LoadoutPhase activePhase = updateActivePhase(state, hostile, npcAdapter);
+        if (isSharedRecoveryActive(state, now)) {
+            return null;
+        }
         boolean outOfCombat = hostile == null;
+        String activePhaseId = activePhase == null ? null : activePhase.id();
         boolean passiveSelfOnly = npcAdapter.isPassiveSelfRescueOnly(mob);
         boolean reactive = MagicNpcsConfig.REACTIVE_CASTING_ENABLED.get();
 
@@ -593,7 +613,7 @@ public class NpcSpellAttackGoal extends Goal {
         // --- Priority 1: Self rescue at <= 25% HP ------------------------------------------------
         double selfHpRatio = RecipientEligibility.healthRatio(mob);
         if (selfHpRatio <= EMERGENCY_HP_THRESHOLD && mob.getHealth() < mob.getMaxHealth()) {
-            Selection selfRescue = pickSelfRescue(hostile, npcAdapter, reactive, state, now, activeLesson);
+            Selection selfRescue = pickSelfRescue(hostile, npcAdapter, reactive, state, now, activeLesson, activePhaseId);
             if (selfRescue != null) {
                 return selfRescue;
             }
@@ -601,7 +621,7 @@ public class NpcSpellAttackGoal extends Goal {
 
         // --- Priority 2: Ally rescue at <= 25% HP ------------------------------------------------
         if (!passiveSelfOnly) {
-            Selection allyRescue = pickAllyRescue(hostile, npcAdapter, reactive, state, now, activeLesson);
+            Selection allyRescue = pickAllyRescue(hostile, npcAdapter, reactive, state, now, activeLesson, activePhaseId);
             if (allyRescue != null) {
                 return allyRescue;
             }
@@ -610,7 +630,7 @@ public class NpcSpellAttackGoal extends Goal {
         // --- Priority 3: Active magical lesson trigger -------------------------------------------
         if (activeLesson != null) {
             Selection lessonPick = evaluateLessonTrigger(activeLesson, hostile, npcAdapter, reactive,
-                    state, now, passiveSelfOnly);
+                    state, now, passiveSelfOnly, activePhaseId);
             if (lessonPick != null) {
                 return lessonPick;
             }
@@ -618,7 +638,56 @@ public class NpcSpellAttackGoal extends Goal {
 
         // --- Priority 4: Ordinary eligible entries (excluding the lesson-reserved spell) ---------
         return pickOrdinary(hostile, outOfCombat, npcAdapter, reactive, state, now,
-                passiveSelfOnly, activeLesson, reservedManaForSecondWind);
+                passiveSelfOnly, activeLesson, reservedManaForSecondWind, activePhaseId);
+    }
+
+    /**
+     * Evaluate declarative encounter phases deterministically at decision time (never mid-channel,
+     * never resetting mana or cooldowns). Clears {@code once} latches only when out of combat at full HP.
+     */
+    private LoadoutPhase updateActivePhase(ManagedCasterState state, LivingEntity hostile, NpcAdapter npcAdapter) {
+        List<LoadoutPhase> phases = loadout.phases();
+        if (phases == null || phases.isEmpty()) {
+            return null;
+        }
+        if (hostile == null && mob.getHealth() >= mob.getMaxHealth() * 0.99F) {
+            state.clearDurableLatchedPhases(mob);
+        }
+        java.util.Set<String> validIds = new java.util.HashSet<>(phases.size());
+        for (LoadoutPhase p : phases) {
+            validIds.add(p.id());
+        }
+        state.retainDurableLatchedPhases(mob, validIds);
+        LoadoutPhase winner = LoadoutPhase.resolveLive(
+                phases, state.activePhaseId(), state.latchedPhases(), mob, hostile, npcAdapter);
+        state.setActivePhaseId(winner == null ? null : winner.id());
+        if (winner != null && winner.once()) {
+            state.latchDurablePhase(mob, winner.id());
+        }
+        return winner;
+    }
+
+    /** Return the currently active {@link LoadoutPhase} from managed state (without mutating state). */
+    public LoadoutPhase activePhase() {
+        List<LoadoutPhase> phases = loadout.phases();
+        if (phases == null || phases.isEmpty()) {
+            return null;
+        }
+        ManagedCasterState st = ManagedCasterState.peek(mob);
+        String id = st == null ? null : st.activePhaseId();
+        if (id == null) {
+            return null;
+        }
+        for (LoadoutPhase p : phases) {
+            if (id.equals(p.id())) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private static boolean matchesActivePhase(LoadoutEntry entry, String activePhaseId) {
+        return entry.phase() == null || entry.phase().equals(activePhaseId);
     }
 
     private ActiveLesson resolveActiveLesson() {
@@ -670,15 +739,20 @@ public class NpcSpellAttackGoal extends Goal {
         if (RecipientEligibility.healthRatio(mob) <= threshold) {
             return 0; // no longer healthy -> allow spending mana
         }
-        return active.resolved().spell().getManaCost(effectiveLevel(active.resolved()));
+        int cost = SpellCompat.manaCost(active.resolved().spell(), effectiveLevel(active.resolved()));
+        return cost == Integer.MAX_VALUE ? 0 : cost;
     }
 
     private Selection pickSelfRescue(LivingEntity hostile, NpcAdapter npcAdapter, boolean reactive,
-                                     ManagedCasterState state, long now, ActiveLesson activeLesson) {
+                                     ManagedCasterState state, long now, ActiveLesson activeLesson,
+                                     String activePhaseId) {
         // Prefer actual heal spells first, then other self-support entries in stable entry order.
         Selection fallback = null;
         for (Resolved r : spells) {
             if (r.intent() != CastIntent.SELF && r.intent() != CastIntent.SELF_AREA) {
+                continue;
+            }
+            if (!matchesActivePhase(r.entry(), activePhaseId)) {
                 continue;
             }
             if (!isEntryReadyAndAffordable(r, state, now, 0)) {
@@ -713,11 +787,15 @@ public class NpcSpellAttackGoal extends Goal {
     }
 
     private Selection pickAllyRescue(LivingEntity hostile, NpcAdapter npcAdapter, boolean reactive,
-                                     ManagedCasterState state, long now, ActiveLesson activeLesson) {
+                                     ManagedCasterState state, long now, ActiveLesson activeLesson,
+                                     String activePhaseId) {
         Selection best = null;
         double bestHp = Double.MAX_VALUE;
         for (Resolved r : spells) {
             if (r.intent() != CastIntent.ALLY) {
+                continue;
+            }
+            if (!matchesActivePhase(r.entry(), activePhaseId)) {
                 continue;
             }
             RecipientPolicy.Rule rule = RecipientPolicy.ruleFor(r.canonicalId());
@@ -759,9 +837,12 @@ public class NpcSpellAttackGoal extends Goal {
 
     private Selection evaluateLessonTrigger(ActiveLesson active, LivingEntity hostile, NpcAdapter npcAdapter,
                                             boolean reactive, ManagedCasterState state, long now,
-                                            boolean passiveSelfOnly) {
+                                            boolean passiveSelfOnly, String activePhaseId) {
         LessonDefinition def = active.def();
         Resolved r = active.resolved();
+        if (!matchesActivePhase(r.entry(), activePhaseId)) {
+            return null;
+        }
         if (!isEntryReadyAndAffordable(r, state, now, 0)) {
             return null;
         }
@@ -859,7 +940,7 @@ public class NpcSpellAttackGoal extends Goal {
     private Selection pickOrdinary(LivingEntity hostile, boolean outOfCombat, NpcAdapter npcAdapter,
                                    boolean reactive, ManagedCasterState state, long now,
                                    boolean passiveSelfOnly, ActiveLesson activeLesson,
-                                   int reservedManaForSecondWind) {
+                                   int reservedManaForSecondWind, String activePhaseId) {
         double distSqr = outOfCombat ? 0.0D : mob.distanceToSqr(hostile);
         boolean hurt = mob.getHealth() < mob.getMaxHealth() * MagicNpcsConfig.SUPPORT_HEALTH_THRESHOLD.get();
         boolean canAttackTarget = !outOfCombat && !passiveSelfOnly && canAttackHostile(hostile, npcAdapter);
@@ -880,6 +961,9 @@ public class NpcSpellAttackGoal extends Goal {
                 continue;
             }
             LoadoutEntry e = r.entry();
+            if (!matchesActivePhase(e, activePhaseId)) {
+                continue;
+            }
             int manaReserve = (r.intent() == CastIntent.ATTACK) ? reservedManaForSecondWind : 0;
             if (!isEntryReadyAndAffordable(r, state, now, manaReserve)) {
                 continue;
@@ -990,7 +1074,7 @@ public class NpcSpellAttackGoal extends Goal {
             return null;
         }
 
-        // One shared friendly-fire corridor scan for surviving ATTACK candidates.
+        // One shared friendly-fire corridor scan for surviving ATTACK candidates (cached same-tick).
         LineOfFire.Scan scan = LineOfFire.CLEAR;
         boolean mustCheckClearance = anyAttack && MagicNpcsConfig.FRIENDLY_FIRE_CHECK.get()
                 && (npcAdapter.tracksAllies() || MagicNpcsConfig.PROTECT_BYSTANDERS.get()
@@ -998,7 +1082,19 @@ public class NpcSpellAttackGoal extends Goal {
                 || ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.VANILLA_VILLAGER
                 || ActorPolicy.classify(mob) == ActorPolicy.SubjectClass.RECRUIT);
         if (mustCheckClearance) {
-            scan = LineOfFire.scan(mob, hostile, maxSafety, npcAdapter);
+            LineOfFire.Geometry scanGeom = null;
+            for (Selection sel : candidates) {
+                if (sel.intent() != CastIntent.ATTACK) continue;
+                LineOfFire.Geometry g = SpellCompat.geometryOf(sel.resolved().spell());
+                if (scanGeom == null) {
+                    scanGeom = g;
+                } else if (scanGeom != g) {
+                    scanGeom = LineOfFire.Geometry.CORRIDOR;
+                    break;
+                }
+            }
+            scan = LineOfFire.scanCached(mob, hostile, maxSafety, npcAdapter,
+                    scanGeom == null ? LineOfFire.Geometry.CORRIDOR : scanGeom);
         }
 
         List<Selection> castable = new ArrayList<>(candidates.size());
@@ -1038,6 +1134,9 @@ public class NpcSpellAttackGoal extends Goal {
     }
 
     private boolean isEntryReadyAndAffordable(Resolved r, ManagedCasterState state, long now, int reserveMana) {
+        if (state.spellErrorBackoffRemaining(r.canonicalId(), now) > 0L) {
+            return false;
+        }
         if (state.cooldownRemaining(r.canonicalId(), now) > 0L) {
             return false;
         }
@@ -1050,11 +1149,27 @@ public class NpcSpellAttackGoal extends Goal {
                 }
             }
         }
-        int cost = r.spell().getManaCost(effectiveLevel(r));
-        if (IronsBridge.currentMana(mob) < cost + reserveMana) {
+        int cost = SpellCompat.manaCost(r.spell(), effectiveLevel(r));
+        if (cost == Integer.MAX_VALUE || IronsBridge.currentMana(mob) < (double) cost + reserveMana) {
             return false;
         }
         return holdsRequiredItem(r.entry());
+    }
+
+    private boolean isSharedRecoveryActive(ManagedCasterState state, long now) {
+        if (state.sharedRecoveryRemaining(now) > 0L) {
+            return true;
+        }
+        if (mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null) {
+                FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+                if (econ != null && econ.sharedRecoveryRemaining(now) > 0L) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean isActionCooldownActive(String actionKey, long now) {
@@ -1200,14 +1315,23 @@ public class NpcSpellAttackGoal extends Goal {
     }
 
     private int resolveCooldown(Resolved r) {
-        return resolveCooldown(r.entry(), r.spell());
+        LoadoutPhase phase = activePhase();
+        Double phaseMult = phase == null ? null : phase.cooldownMultiplier();
+        return CooldownResolver.resolve(
+                r.entry().cooldownTicks(),
+                r.entry().cooldownMultiplier(),
+                MagicNpcsConfig.COOLDOWN_MULTIPLIER.get(),
+                phaseMult,
+                r.spell().getSpellCooldown(),
+                MagicNpcsConfig.MIN_COOLDOWN_TICKS.get());
     }
 
-    private static int resolveCooldown(LoadoutEntry e, AbstractSpell spell) {
+    private static int resolveCooldown(LoadoutEntry e, AbstractSpell spell, Double phaseMult) {
         return CooldownResolver.resolve(
                 e == null ? null : e.cooldownTicks(),
                 e == null ? null : e.cooldownMultiplier(),
                 MagicNpcsConfig.COOLDOWN_MULTIPLIER.get(),
+                phaseMult,
                 spell.getSpellCooldown(),
                 MagicNpcsConfig.MIN_COOLDOWN_TICKS.get());
     }
@@ -1217,14 +1341,17 @@ public class NpcSpellAttackGoal extends Goal {
                 ? spell.getSpellResource()
                 : IronsBridge.canonicalId(spellId);
         NpcSpellAttackGoal goal = CasterReconciler.findSpellGoal(mob);
+        Double phaseMult = null;
         if (goal != null) {
+            LoadoutPhase phase = goal.activePhase();
+            phaseMult = phase == null ? null : phase.cooldownMultiplier();
             for (Resolved r : goal.spells) {
                 if (r.canonicalId().equals(canonical)) {
-                    return resolveCooldown(r.entry(), r.spell());
+                    return resolveCooldown(r.entry(), r.spell(), phaseMult);
                 }
             }
         }
-        return resolveCooldown(null, spell);
+        return resolveCooldown(null, spell, phaseMult);
     }
 
     /** Find the installed {@link LoadoutEntry} for {@code canonicalId}, used by {@link CastRequestValidator}. */

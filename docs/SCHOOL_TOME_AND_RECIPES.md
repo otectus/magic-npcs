@@ -6,8 +6,9 @@ Magic NPCs adds two items — the **School Tome** (`magicnpcs:school_tome`) and 
 
 - **Rarity:** Uncommon
 - **Max stack size:** `1`
-- **Creative tabs:** **Tools & Utilities** (`minecraft:tools_and_utilities`), plus the **CustomNPCs** creative tab (`customnpcs:cnpcs`) when CustomNPCs is installed.
+- **Creative tabs:** **Tools & Utilities** (`minecraft:tools_and_utilities`), plus the **CustomNPCs** creative tab (`customnpcs:cnpcs`) when both a supported CustomNPCs build and Iron's Spells 'n Spellbooks are installed.
 - **Enable toggle:** `schools.control.itemEnabled` in `<world>/serverconfig/magicnpcs-server.toml` (default `true`).
+- **Guide Tome compatibility:** Magic NPCs ships an optional `guidetome:absorb_blocklist` item tag (`data/guidetome/tags/items/absorb_blocklist.json` on 1.20.1; `data/guidetome/tags/item/absorb_blocklist.json` on 1.21.1) so Guide Tome does not absorb `magicnpcs:school_tome`.
 
 ### Crafting recipes
 
@@ -45,7 +46,7 @@ Active when Iron's Spells 'n Spellbooks (or its reagents) is absent:
 
 ### Using the School Tome
 
-Magic NPCs handles main-hand School Tome clicks on Forge's `EntityInteract` and `EntityInteractSpecific` events (coalesced per tick) before vanilla villager trading, MCA dialogue/gifts, or Villager Recruits' own GUI/follow interactions consume the click. Offhand Tome clicks pass through untouched.
+Magic NPCs handles main-hand School Tome clicks on `EntityInteract` and `EntityInteractSpecific` events (coalesced per tick, within 5 blocks) before vanilla villager trading, MCA dialogue/gifts, or Villager Recruits' own GUI/follow interactions consume the click. Offhand Tome clicks pass through untouched. The Tome UI communicates over the `magicnpcs:tome` network protocol (`v1`), enforces a 600-tick session timeout and server-authoritative single-use confirmation previews, supports full keyboard navigation (`Tab` / `Shift+Tab` / Arrow keys / `Enter` / `Escape`), and respects client accessibility settings (`compact`, `highContrast`, `reducedMotion`, `showHints`, `volume`) in `config/magicnpcs-client.toml`.
 
 | Input | Effect |
 |---|---|
@@ -64,7 +65,7 @@ Magic NPCs offers three independent ways to gate casting on held items, plus two
 
 ### Global focus gate (`equipment.requireSpellFocus`)
 
-- **Tag:** `#magicnpcs:spell_focuses` (`data/magicnpcs/tags/items/spell_focuses.json`).
+- **Tag:** `#magicnpcs:spell_focuses` (`data/magicnpcs/tags/items/spell_focuses.json` on 1.20.1 Forge; `data/magicnpcs/tags/item/spell_focuses.json` on 1.21.1 NeoForge).
 - **Default contents:** Optionally includes `#irons_spellbooks:school_focus` (all Iron's staves and spellbooks when Iron's is installed).
 - When `equipment.requireSpellFocus = true`, a caster must hold an item from `#magicnpcs:spell_focuses` in either hand to cast any spell.
 - When `schools.schoolAwareFocus = true`, a **school-assigned** caster may also satisfy the gate by holding an item in Iron's per-school tag (`#irons_spellbooks:<school>_focus`), and spawn-with-gear prefers that school's focus tag when populated.

@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "verified_against": "xzcnox_spell_extension 1.0.0 (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "xzcnox_spell_extension:abyssal_grasp": "DIRECT",
+    "xzcnox_spell_extension:arcane_barrage": "DIRECT",
+    "xzcnox_spell_extension:blood_bloom": "DIRECT",
+    "xzcnox_spell_extension:briar_trap": "DIRECT",
+    "xzcnox_spell_extension:crimson_volley": "DIRECT",
+    "xzcnox_spell_extension:ember_volley": "DIRECT",
+    "xzcnox_spell_extension:fang_cross": "DIRECT",
+    "xzcnox_spell_extension:fire_launch": "DIRECT",
+    "xzcnox_spell_extension:flame_ring": "DIRECT",
+    "xzcnox_spell_extension:frost_cage": "DIRECT",
+    "xzcnox_spell_extension:glacial_volley": "DIRECT",
+    "xzcnox_spell_extension:gust_launch": "DIRECT",
+    "xzcnox_spell_extension:ice_launch": "DIRECT",
+    "xzcnox_spell_extension:radiant_burst": "DIRECT",
+    "xzcnox_spell_extension:rift_mine": "DIRECT",
+    "xzcnox_spell_extension:sanctified_ground": "DIRECT",
+    "xzcnox_spell_extension:sculk_rupture": "DIRECT",
+    "xzcnox_spell_extension:storm_lance": "DIRECT",
+    "xzcnox_spell_extension:thunder_launch": "DIRECT",
+    "xzcnox_spell_extension:venom_volley": "DIRECT"
+  }
+}

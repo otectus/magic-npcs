@@ -4,6 +4,8 @@ import com.otectus.magicnpcs.config.MagicNpcsConfig;
 import com.otectus.magicnpcs.core.adapter.NpcAdapter;
 import com.otectus.magicnpcs.core.assignment.ActorPolicy;
 import com.otectus.magicnpcs.core.assignment.HostPolicyHooks;
+import com.otectus.magicnpcs.core.caster.ManagedCasterState;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -111,12 +113,25 @@ public final class LineOfFire {
      * @param maxRadius the largest {@code safety_radius} any candidate spell uses this decision
      */
     public static Scan scan(Mob caster, LivingEntity target, double maxRadius, NpcAdapter adapter) {
+        return scan(caster, target, maxRadius, adapter, Geometry.CORRIDOR);
+    }
+
+    /**
+     * Geometry-aware protected entity scan: uses a tight local bounding box around the impact point
+     * ({@link Geometry#TARGET_BLAST}) or caster ({@link Geometry#CASTER_AOE}) instead of scanning the
+     * entire 40-block corridor when only a local blast shape is needed.
+     */
+    public static Scan scan(Mob caster, LivingEntity target, double maxRadius,
+                            NpcAdapter adapter, Geometry geometry) {
+        Geometry shape = geometry == null ? Geometry.CORRIDOR : geometry;
         Vec3 from = caster.getEyePosition();
         Vec3 to = target.getEyePosition();
-        List<LivingEntity> nearby = protectedNear(caster, target, maxRadius, adapter);
+        List<LivingEntity> nearby = protectedNear(caster, target, maxRadius, adapter, shape);
         if (nearby == null) {
+            CastTelemetry.recordLineOfFireScan(true);
             return OVERFLOW_UNSAFE;
         }
+        CastTelemetry.recordLineOfFireScan(false);
         if (nearby.isEmpty()) {
             return CLEAR;
         }
@@ -125,6 +140,31 @@ public final class LineOfFire {
             blockers.add(e.getBoundingBox());
         }
         return new Scan(blockers, from, to, false);
+    }
+
+    /**
+     * Same-tick cached scan avoiding redundant world AABB queries when accept/recheck/pre-tick/release
+     * validate the same stationary caster and target on the same game tick.
+     */
+    public static Scan scanCached(Mob caster, LivingEntity target, double maxRadius,
+                                  NpcAdapter adapter, Geometry geometry) {
+        Geometry shape = geometry == null ? Geometry.CORRIDOR : geometry;
+        ManagedCasterState state = ManagedCasterState.peek(caster);
+        if (state != null) {
+            long tick = ManagedCasterState.gameTime(caster);
+            Vec3 from = caster.getEyePosition();
+            Vec3 to = target.getEyePosition();
+            Scan cached = state.getCachedLineOfFire(tick, target.getUUID(),
+                    from.x, from.y, from.z, to.x, to.y, to.z, maxRadius, shape);
+            if (cached != null) {
+                return cached;
+            }
+            Scan fresh = scan(caster, target, maxRadius, adapter, shape);
+            state.putCachedLineOfFire(tick, target.getUUID(),
+                    from.x, from.y, from.z, to.x, to.y, to.z, maxRadius, shape, fresh);
+            return fresh;
+        }
+        return scan(caster, target, maxRadius, adapter, shape);
     }
 
     /**
@@ -137,6 +177,7 @@ public final class LineOfFire {
         if (caster == null || center == null || radius <= 0.0D || !Double.isFinite(radius)) {
             return false;
         }
+        CastTelemetry.recordSupportAreaScan();
         AABB box = center.getBoundingBox().inflate(radius);
         List<LivingEntity> occupants = caster.level().getEntitiesOfClass(
                 LivingEntity.class, box, e -> e != caster && e != center && e.isAlive());
@@ -146,11 +187,12 @@ public final class LineOfFire {
         double r2 = radius * radius;
         Vec3 origin = center.position();
         FieldRecords records = (caster.level() instanceof ServerLevel sl) ? FieldRecords.get(sl) : null;
+        HostPolicyHooks.MobCompatHook mobCompat = HostPolicyHooks.mobCompat().orElse(null);
         for (LivingEntity e : occupants) {
             if (distanceToPointSqr(e.getBoundingBox(), origin) > r2) {
                 continue;
             }
-            if (HostPolicyHooks.mobCompat().map(h -> h.isProxy(e)).orElse(false)) {
+            if (mobCompat != null && mobCompat.isProxy(e)) {
                 continue; // Technical mirror proxy; real host entity is evaluated directly.
             }
             if (e instanceof Enemy || caster.getTarget() == e) {
@@ -165,7 +207,7 @@ public final class LineOfFire {
                     return false; // opted-out player inside support field
                 }
             }
-            if (HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(e) || h.isCalmlySurrendered(e)).orElse(false)) {
+            if (mobCompat != null && (mobCompat.isSurrendered(e) || mobCompat.isCalmlySurrendered(e))) {
                 return false;
             }
         }
@@ -173,20 +215,60 @@ public final class LineOfFire {
     }
 
     /**
-     * The protected entities in the widened caster→target corridor. Returns {@code null} on candidate
-     * cap overflow ({@value #MAX_BLOCKER_CANDIDATES}) so callers fail closed to UNSAFE (§12 R09).
+     * Verify that an actual bound impact point (such as {@code TargetAreaCastData#getCenter()} after a
+     * sightline raycast like {@code ScorchSpell}) is clear of protected allies and bystanders.
      */
-    private static List<LivingEntity> protectedNear(Mob caster, LivingEntity target,
-                                                    double radius, NpcAdapter adapter) {
-        AABB corridor = new AABB(caster.getEyePosition(), target.getEyePosition()).inflate(radius + 1.0);
+    public static boolean isPointClearOfProtected(Mob caster, LivingEntity intendedTarget,
+                                                  Vec3 point, double radius, NpcAdapter adapter) {
+        if (caster == null || point == null || radius <= 0.0D || !Double.isFinite(radius)) {
+            return true;
+        }
+        AABB searchBox = new AABB(point, point).inflate(radius + 1.0D);
         boolean villageMagic = isVillageMagicCaster(caster);
         boolean protectBystanders = villageMagic || MagicNpcsConfig.PROTECT_BYSTANDERS.get();
         boolean protectPlayers = MagicNpcsConfig.PROTECT_TARGETED_PLAYERS.get();
-        List<LivingEntity> found = caster.level().getEntitiesOfClass(LivingEntity.class, corridor,
+        HostPolicyHooks.MobCompatHook mobCompat = HostPolicyHooks.mobCompat().orElse(null);
+        List<LivingEntity> found = caster.level().getEntitiesOfClass(LivingEntity.class, searchBox,
+                e -> e != caster && e != intendedTarget && e.isAlive()
+                        && (mobCompat == null || !mobCompat.isProxy(e))
+                        && ((adapter != null && adapter.isAlly(caster, e))
+                            || (protectBystanders && isProtectedBystander(e, protectPlayers, villageMagic, mobCompat))));
+        if (found.size() > MAX_BLOCKER_CANDIDATES) {
+            CastTelemetry.recordLineOfFireScan(true);
+            return false;
+        }
+        CastTelemetry.recordLineOfFireScan(false);
+        double r2 = radius * radius;
+        for (LivingEntity e : found) {
+            if (distanceToPointSqr(e.getBoundingBox(), point) <= r2) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The protected entities in the widened caster→target region. Returns {@code null} on candidate
+     * cap overflow ({@value #MAX_BLOCKER_CANDIDATES}) so callers fail closed to UNSAFE (§12 R09).
+     */
+    private static List<LivingEntity> protectedNear(Mob caster, LivingEntity target,
+                                                    double radius, NpcAdapter adapter, Geometry geometry) {
+        Vec3 from = caster.getEyePosition();
+        Vec3 to = target.getEyePosition();
+        AABB searchBox = switch (geometry) {
+            case TARGET_BLAST -> new AABB(to, to).inflate(radius + 1.0);
+            case CASTER_AOE -> new AABB(from, from).inflate(radius + 1.0);
+            case CORRIDOR -> new AABB(from, to).inflate(radius + 1.0);
+        };
+        boolean villageMagic = isVillageMagicCaster(caster);
+        boolean protectBystanders = villageMagic || MagicNpcsConfig.PROTECT_BYSTANDERS.get();
+        boolean protectPlayers = MagicNpcsConfig.PROTECT_TARGETED_PLAYERS.get();
+        HostPolicyHooks.MobCompatHook mobCompat = HostPolicyHooks.mobCompat().orElse(null);
+        List<LivingEntity> found = caster.level().getEntitiesOfClass(LivingEntity.class, searchBox,
                 e -> e != caster && e != target && e.isAlive()
-                        && !HostPolicyHooks.mobCompat().map(h -> h.isProxy(e)).orElse(false)
+                        && (mobCompat == null || !mobCompat.isProxy(e))
                         && (adapter.isAlly(caster, e)
-                            || (protectBystanders && isProtectedBystander(caster, e, protectPlayers, villageMagic))));
+                            || (protectBystanders && isProtectedBystander(e, protectPlayers, villageMagic, mobCompat))));
         if (found.size() > MAX_BLOCKER_CANDIDATES) {
             return null;
         }
@@ -200,22 +282,16 @@ public final class LineOfFire {
                 || cls == ActorPolicy.SubjectClass.RECRUIT;
     }
 
-    private static boolean isProtectedBystander(Mob caster, LivingEntity e, boolean protectPlayers,
-                                                boolean villageMagic) {
+    private static boolean isProtectedBystander(LivingEntity e, boolean protectPlayers,
+                                                boolean villageMagic,
+                                                HostPolicyHooks.MobCompatHook mobCompat) {
         if (e instanceof Player player) {
             if (player.isSpectator() || player.isCreative()) {
                 return false;
             }
-            if (protectPlayers) {
-                return true;
-            }
-            // §7 R05: village magic always protects opted-out players and bystanders.
-            if (villageMagic) {
-                return true;
-            }
-            return false;
+            return protectPlayers || villageMagic;
         }
-        if (HostPolicyHooks.mobCompat().map(h -> h.isSurrendered(e) || h.isCalmlySurrendered(e)).orElse(false)) {
+        if (mobCompat != null && (mobCompat.isSurrendered(e) || mobCompat.isCalmlySurrendered(e))) {
             return true; // surrendered actors are always protected from village/friendly fire
         }
         return e instanceof AbstractVillager
@@ -247,7 +323,7 @@ public final class LineOfFire {
         Vec3 from = caster.getEyePosition();
         Vec3 to = target.getEyePosition();
         double r2 = radius * radius;
-        List<LivingEntity> near = protectedNear(caster, target, radius, adapter);
+        List<LivingEntity> near = protectedNear(caster, target, radius, adapter, geometry);
         if (near == null) {
             return caster; // overflow sentinel
         }

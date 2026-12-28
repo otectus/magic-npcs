@@ -160,9 +160,8 @@ public final class CustomNpcsActivityState {
         }
     }
 
-    /** Drop everything. Server shutdown, and the bridge's own teardown. */
+    /** Drop per-world NPC state on server shutdown while keeping the one-time cast-cancel hook wired. */
     public static void clear() {
         STATES.clear();
-        cancelCastHook = null;
     }
 }

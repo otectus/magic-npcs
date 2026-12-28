@@ -3,6 +3,7 @@ package com.otectus.magicnpcs.core.caster;
 import com.otectus.magicnpcs.core.assignment.AssignmentPlan;
 import com.otectus.magicnpcs.core.assignment.OwnedChanges;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
+import com.otectus.magicnpcs.core.util.LineOfFire;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
@@ -72,6 +73,30 @@ public final class ManagedCasterState {
     private UUID lastThreatAttackerUuid;
     private long lastPlayerInjuryTick = Long.MIN_VALUE;
 
+    /** Per-caster shared recovery deadline across all spells (0.9.4 F-01 opt-in cadence control). */
+    private long sharedCastReadyAtGameTime;
+
+    /** Bounded per-spell consecutive runtime-exception backoff (0.9.4 A3 fault isolation). */
+    private static final int MAX_TRACKED_ERROR_SPELLS = 64;
+    private static final long BASE_ERROR_BACKOFF_TICKS = 40L;
+    private static final long MAX_ERROR_BACKOFF_TICKS = 600L;
+    private final Map<ResourceLocation, Integer> spellErrorCounts = new HashMap<>();
+    private final Map<ResourceLocation, Long> spellErrorBackoffUntil = new HashMap<>();
+
+    /** Active encounter phase id and latched once-per-encounter phases (0.9.4 F-02). */
+    private String activePhaseId;
+    private final java.util.Set<String> latchedPhases = new java.util.LinkedHashSet<>();
+    private int entityIdentityHash;
+
+    /** Same-tick LineOfFire scan cache avoiding redundant 40-block entity scans on one tick. */
+    private long cachedLofTick = Long.MIN_VALUE;
+    private UUID cachedLofTargetUuid;
+    private double cachedLofCx, cachedLofCy, cachedLofCz;
+    private double cachedLofTx, cachedLofTy, cachedLofTz;
+    private double cachedLofRadius;
+    private LineOfFire.Geometry cachedLofGeometry;
+    private LineOfFire.Scan cachedLofScan;
+
     private ManagedCasterState(UUID actorUuid) {
         this.actorUuid = actorUuid;
     }
@@ -87,7 +112,9 @@ public final class ManagedCasterState {
 
     /** @return the state for {@code mob}, creating an empty one on first use. */
     public static ManagedCasterState of(Mob mob) {
-        return STATES.computeIfAbsent(mob.getUUID(), ManagedCasterState::new);
+        ManagedCasterState st = STATES.computeIfAbsent(mob.getUUID(), ManagedCasterState::new);
+        st.entityIdentityHash = System.identityHashCode(mob);
+        return st;
     }
 
     /** @return the state for {@code mob}, or {@code null} if it has never been managed. */
@@ -95,9 +122,19 @@ public final class ManagedCasterState {
         return STATES.get(mob.getUUID());
     }
 
-    /** Drop a mob's state when it leaves the world, so the map cannot grow without bound. */
+    /** True when {@code actorUuid} currently has live in-memory managed state. */
+    public static boolean isManaged(UUID actorUuid) {
+        return actorUuid != null && STATES.containsKey(actorUuid);
+    }
+
+    /** Drop a mob's state when it leaves the world, verifying exact entity instance identity. */
     public static void forget(Mob mob) {
-        STATES.remove(mob.getUUID());
+        if (mob == null) {
+            return;
+        }
+        int idHash = System.identityHashCode(mob);
+        STATES.computeIfPresent(mob.getUUID(), (uuid, st) ->
+                (st.entityIdentityHash == 0 || st.entityIdentityHash == idHash) ? null : st);
     }
 
     /** Drop everything — server shutdown, or a world unload. */
@@ -236,10 +273,18 @@ public final class ManagedCasterState {
         if (econ.initialized()) {
             this.manaInitialised = true;
         }
+        long sharedRem = econ.sharedRecoveryRemaining(now);
+        if (sharedRem > 0L) {
+            this.sharedCastReadyAtGameTime = Math.max(this.sharedCastReadyAtGameTime,
+                    saturatingAdd(now, sharedRem));
+        }
         for (Map.Entry<ResourceLocation, Long> e : econ.spellDeadlinesSnapshot().entrySet()) {
             if (e.getValue() > now) {
                 this.readyAtGameTime.merge(e.getKey(), e.getValue(), Math::max);
             }
+        }
+        for (String latched : econ.latchedPhasesSnapshot()) {
+            latchPhase(latched);
         }
     }
 
@@ -299,6 +344,218 @@ public final class ManagedCasterState {
     /** Record an absolute game-time deadline. Never shortens a deadline that is already later. */
     public void startCooldownAt(ResourceLocation spell, long readyAtGameTime) {
         this.readyAtGameTime.merge(spell, readyAtGameTime, Math::max);
+    }
+
+    // --- shared per-caster recovery floor (0.9.4 F-01) -----------------------------------------
+
+    /** @return ticks until the shared per-caster recovery floor expires, or 0 if ready. */
+    public long sharedRecoveryRemaining(long now) {
+        return Math.max(0L, sharedCastReadyAtGameTime - now);
+    }
+
+    public long sharedRecoveryRemaining(Mob mob) {
+        return sharedRecoveryRemaining(gameTime(mob));
+    }
+
+    /** Commit the optional per-caster shared recovery floor to memory and durable economy. */
+    public void startSharedRecovery(Mob mob, long durationTicks) {
+        if (durationTicks <= 0L) {
+            return;
+        }
+        long now = gameTime(mob);
+        this.sharedCastReadyAtGameTime = Math.max(this.sharedCastReadyAtGameTime,
+                saturatingAdd(now, durationTicks));
+        if (mob != null && mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null && !records.isReadOnly()) {
+                records.getOrCreateEconomy(mob.getUUID()).startSharedRecovery(now, durationTicks);
+                records.markModified();
+            }
+        }
+    }
+
+    public void clearSharedRecovery() {
+        this.sharedCastReadyAtGameTime = 0L;
+        if (actorUuid != null) {
+            com.otectus.magicnpcs.core.runtime.ServerContext ctx =
+                    com.otectus.magicnpcs.core.runtime.ServerContext.current();
+            if (ctx != null && ctx.server() != null) {
+                FieldRecords records = FieldRecords.get(ctx.server());
+                if (records != null && !records.isReadOnly()) {
+                    FieldRecords.EconomyRecord econ = records.peekEconomy(actorUuid);
+                    if (econ != null) {
+                        econ.clearSharedRecovery();
+                        records.markModified();
+                    }
+                }
+            }
+        }
+    }
+
+    // --- per-spell runtime-exception backoff isolation (0.9.4 A3) ------------------------------
+
+    /** Record a spell hook exception and apply bounded exponential backoff (40t..600t) to that spell only. */
+    public long recordSpellError(ResourceLocation canonicalSpell, long now) {
+        if (canonicalSpell == null) {
+            return 0L;
+        }
+        if (spellErrorCounts.size() >= MAX_TRACKED_ERROR_SPELLS && !spellErrorCounts.containsKey(canonicalSpell)) {
+            spellErrorBackoffUntil.entrySet().removeIf(e -> e.getValue() <= now);
+            spellErrorCounts.keySet().retainAll(spellErrorBackoffUntil.keySet());
+            if (spellErrorCounts.size() >= MAX_TRACKED_ERROR_SPELLS) {
+                return BASE_ERROR_BACKOFF_TICKS;
+            }
+        }
+        int strikes = Math.min(10, spellErrorCounts.getOrDefault(canonicalSpell, 0) + 1);
+        spellErrorCounts.put(canonicalSpell, strikes);
+        long shift = Math.min(4, strikes - 1);
+        long backoff = Math.min(MAX_ERROR_BACKOFF_TICKS, BASE_ERROR_BACKOFF_TICKS << shift);
+        spellErrorBackoffUntil.merge(canonicalSpell, saturatingAdd(now, backoff), Math::max);
+        return backoff;
+    }
+
+    public void clearSpellError(ResourceLocation canonicalSpell) {
+        if (canonicalSpell != null) {
+            spellErrorCounts.remove(canonicalSpell);
+            spellErrorBackoffUntil.remove(canonicalSpell);
+        }
+    }
+
+    public long spellErrorBackoffRemaining(ResourceLocation canonicalSpell, long now) {
+        if (canonicalSpell == null) {
+            return 0L;
+        }
+        Long until = spellErrorBackoffUntil.get(canonicalSpell);
+        return until == null ? 0L : Math.max(0L, until - now);
+    }
+
+    public int spellErrorCount(ResourceLocation canonicalSpell) {
+        return canonicalSpell == null ? 0 : spellErrorCounts.getOrDefault(canonicalSpell, 0);
+    }
+
+    public String activePhaseId() { return activePhaseId; }
+
+    public void setActivePhaseId(String phaseId) {
+        this.activePhaseId = phaseId;
+    }
+
+    public java.util.Set<String> latchedPhases() {
+        return java.util.Collections.unmodifiableSet(latchedPhases);
+    }
+
+    public void latchPhase(String phaseId) {
+        if (phaseId != null && !phaseId.isEmpty() && latchedPhases.size() < 32) {
+            latchedPhases.add(phaseId);
+        }
+    }
+
+    /** Latch {@code phaseId} both in memory and durably in {@link FieldRecords.EconomyRecord}. */
+    public void latchDurablePhase(Mob mob, String phaseId) {
+        if (phaseId == null || phaseId.isEmpty()) {
+            return;
+        }
+        boolean added = latchedPhases.size() < 32 && latchedPhases.add(phaseId);
+        if (mob != null && mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null && !records.isReadOnly()) {
+                FieldRecords.EconomyRecord econ = records.getOrCreateEconomy(mob.getUUID());
+                if (econ.addLatchedPhase(phaseId) || added) {
+                    econ.touch(gameTime(mob));
+                    records.markModified();
+                }
+            }
+        }
+    }
+
+    public void clearLatchedPhases() {
+        latchedPhases.clear();
+    }
+
+    /** Clear {@code once} latches both in memory and durably in {@link FieldRecords.EconomyRecord}. */
+    public void clearDurableLatchedPhases(Mob mob) {
+        latchedPhases.clear();
+        if (mob != null && mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null && !records.isReadOnly()) {
+                FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+                if (econ != null && econ.clearLatchedPhases()) {
+                    records.markModified();
+                }
+            }
+        }
+    }
+
+    public void retainPhases(java.util.Set<String> validPhaseIds) {
+        if (validPhaseIds == null || validPhaseIds.isEmpty()) {
+            activePhaseId = null;
+            latchedPhases.clear();
+            return;
+        }
+        if (activePhaseId != null && !validPhaseIds.contains(activePhaseId)) {
+            activePhaseId = null;
+        }
+        latchedPhases.retainAll(validPhaseIds);
+    }
+
+    public void retainDurableLatchedPhases(Mob mob, java.util.Set<String> validPhaseIds) {
+        retainPhases(validPhaseIds);
+        if (mob != null && mob.level() instanceof ServerLevel sl) {
+            FieldRecords records = FieldRecords.get(sl);
+            if (records != null && !records.isReadOnly()) {
+                FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+                if (econ != null && econ.retainLatchedPhases(validPhaseIds)) {
+                    records.markModified();
+                }
+            }
+        }
+    }
+
+    public void invalidateLineOfFireCache() {
+        this.cachedLofTick = Long.MIN_VALUE;
+        this.cachedLofScan = null;
+    }
+
+    // --- same-tick LineOfFire scan cache (0.9.4 A3) --------------------------------------------
+
+    public LineOfFire.Scan getCachedLineOfFire(long gameTick, UUID targetUuid,
+                                               double cx, double cy, double cz,
+                                               double tx, double ty, double tz,
+                                               double radius, LineOfFire.Geometry geometry) {
+        if (cachedLofScan == null || cachedLofTick != gameTick || targetUuid == null
+                || !targetUuid.equals(cachedLofTargetUuid)) {
+            return null;
+        }
+        if (Double.compare(cx, cachedLofCx) != 0 || Double.compare(cy, cachedLofCy) != 0
+                || Double.compare(cz, cachedLofCz) != 0
+                || Double.compare(tx, cachedLofTx) != 0 || Double.compare(ty, cachedLofTy) != 0
+                || Double.compare(tz, cachedLofTz) != 0) {
+            return null;
+        }
+        if (radius > cachedLofRadius + 1e-6D) {
+            return null;
+        }
+        if (cachedLofGeometry != geometry && cachedLofGeometry != LineOfFire.Geometry.CORRIDOR) {
+            return null;
+        }
+        return cachedLofScan;
+    }
+
+    public void putCachedLineOfFire(long gameTick, UUID targetUuid,
+                                    double cx, double cy, double cz,
+                                    double tx, double ty, double tz,
+                                    double radius, LineOfFire.Geometry geometry,
+                                    LineOfFire.Scan scan) {
+        this.cachedLofTick = gameTick;
+        this.cachedLofTargetUuid = targetUuid;
+        this.cachedLofCx = cx;
+        this.cachedLofCy = cy;
+        this.cachedLofCz = cz;
+        this.cachedLofTx = tx;
+        this.cachedLofTy = ty;
+        this.cachedLofTz = tz;
+        this.cachedLofRadius = radius;
+        this.cachedLofGeometry = geometry;
+        this.cachedLofScan = scan;
     }
 
     /** Forget {@code spell}'s cooldown entirely. */

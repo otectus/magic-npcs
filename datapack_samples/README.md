@@ -1,6 +1,6 @@
 # Datapack samples
 
-Ten example datapacks, each demonstrating one aspect of Magic NPCs' loadout and spell-manifest
+Twelve example datapacks, each demonstrating one aspect of Magic NPCs' loadout and spell-manifest
 schema. Every folder under `datapack_samples/` is a **complete, independently installable
 datapack** — its own `pack.mcmeta` and `data/` tree. None of this is shipped or active by
 default; these are examples to copy into your own datapack (or modpack) and edit, not a feature
@@ -28,7 +28,7 @@ ordinary vanilla/Forge datapack content that happens to interact with Magic NPCs
 See [`docs/loadouts/README.md`](../docs/loadouts/README.md) for the full authoring reference this
 folder is built against.
 
-## The ten packs
+## The twelve packs
 
 | # | Folder | Teaches |
 |---|---|---|
@@ -42,6 +42,8 @@ folder is built against.
 | 08 | `08_npc_companions` | Third-party NPC mods, `[compat]` toggles, one file per Easy NPC variant, `npc_traits` (`any_of` vs `all_of`+`none_of`) for CustomNPCs |
 | 09 | `09_arcane_progression` | Vanilla datapack surfaces: a function tag, mcfunctions driving `/magicnpcs school`, advancements with function rewards, a loot table, School Tome recipe overrides |
 | 10 | `10_rare_elite_casters` | Rarity through pooled `pool_weight` tiers at a shared `caster_chance`, difficulty gating |
+| 11 | `11_phased_boss` | Declarative `phases` (`priority`, `once`, `hysteresis`, per-phase cooldowns), `self_hp_at_or_above`, `global_cast_cooldown`, and safe offensive/support phase transitions |
+| 12 | `12_runecraft_roles` | Balanced frontier/Runecraft-style Recruit, role-scoped MCA Guard/Archer, and standalone Cleric kits with `allow_training: true` and `global_cast_cooldown` |
 
 ## Capability coverage matrix
 
@@ -81,7 +83,11 @@ rest point at the pack that teaches them.
 | spell `windup` | 01 (recurs in every pack) |
 | spell `cast_time` | 04 |
 | spell `cast_time_multiplier` | 04 |
-| spell `condition.self_hp_below` | 01 (recurs across 02, 03, 04, 07, 08, 10) |
+| `global_cast_cooldown` | 11 |
+| `phases` (`id`, `priority`, `once`, `hysteresis`, `cooldown_multiplier`, `global_cast_cooldown`) | 11 |
+| spell `phase` | 11 |
+| spell `condition.self_hp_below` | 01 (recurs across 02, 03, 04, 07, 08, 10, 11) |
+| spell `condition.self_hp_at_or_above` | 11 |
 | spell `condition.target_hp_below` | 04 |
 | spell `condition.enemies_within` / `enemies_radius` | 04, 08, 10 |
 | spell `condition.when_recently_hurt` / `recent_damage_window` | 03, 04, 10 |
@@ -110,7 +116,7 @@ rest point at the pack that teaches them.
 Several of these packs deliberately target the **same** entity types — `minecraft:skeleton`,
 `minecraft:witch`, `minecraft:zombie`, and `minecraft:villager` all recur across multiple packs
 (01, 02, 05, 07, 09, and 10 all define a skeleton loadout, for example) — specifically so you can
-see pooling, `replace`, and suppression in action. Installing all ten together makes those packs
+see pooling, `replace`, and suppression in action. Installing all twelve together makes those packs
 contend with each other for the same mobs, which is instructive but not representative of a real
 modpack. Install one or two at a time to see a single pack's behaviour cleanly; use
 `/magicnpcs validate` to see exactly which files are pooling, shadowing, or suppressing which.

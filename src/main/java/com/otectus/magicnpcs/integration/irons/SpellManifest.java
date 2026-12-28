@@ -1,5 +1,6 @@
 package com.otectus.magicnpcs.integration.irons;
 
+import com.otectus.magicnpcs.core.spell.BuiltinAddonManifests;
 import com.otectus.magicnpcs.core.spell.SpellCapability;
 import com.otectus.magicnpcs.core.spell.SpellManifestStore;
 import com.otectus.magicnpcs.core.spell.SpellSupportResolver;
@@ -74,8 +75,14 @@ public final class SpellManifest {
                 MagicNpcsConfig.trustedNamespaces());
         if (verdict.provenance() == SpellSupportResolver.Provenance.VERIFIED) {
             // The resolver is Iron's-free, so it cannot name the version this table was built from.
+            if (spellId != null && "irons_spellbooks".equals(spellId.getNamespace())) {
+                return new SpellSupportResolver.Verdict(verdict.capability(), verdict.provenance(),
+                        SpellSupportResolver.BUILTIN_SOURCE + " (" + VERIFIED_AGAINST + ")");
+            }
+            String addonMeta = BuiltinAddonManifests.verifiedAgainst(spellId);
             return new SpellSupportResolver.Verdict(verdict.capability(), verdict.provenance(),
-                    SpellSupportResolver.BUILTIN_SOURCE + " (" + VERIFIED_AGAINST + ")");
+                    SpellSupportResolver.BUILTIN_SOURCE + " addon"
+                            + (addonMeta == null || addonMeta.isBlank() ? "" : " (" + addonMeta + ")"));
         }
         return verdict;
     }
@@ -86,14 +93,19 @@ public final class SpellManifest {
     }
 
     /**
-     * The built-in layer: this build's reviewed verdict, or {@code null} for a namespace it never
-     * reviewed at all (which is the only case namespace trust may speak for).
+     * The built-in layer: this build's reviewed verdict for {@code irons_spellbooks} (returning
+     * {@link SpellCapability#UNVERIFIED} for unlisted Iron's spells so namespace trust cannot sweep
+     * them up) and for empirically audited add-on spells in {@link BuiltinAddonManifests} (returning
+     * {@code null} for unlisted add-on spells so Tier 4/5 still apply cleanly).
      */
     private static SpellCapability builtin(ResourceLocation spellId) {
-        if (spellId == null || !"irons_spellbooks".equals(spellId.getNamespace())) {
+        if (spellId == null) {
             return null;
         }
-        return BY_PATH.getOrDefault(spellId.getPath(), SpellCapability.UNVERIFIED);
+        if ("irons_spellbooks".equals(spellId.getNamespace())) {
+            return BY_PATH.getOrDefault(spellId.getPath(), SpellCapability.UNVERIFIED);
+        }
+        return BuiltinAddonManifests.capabilityOf(spellId);
     }
 
     /** @return how many spells the manifest covers, for the {@code /magicnpcs config} report. */

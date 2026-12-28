@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "verified_against": "darkdoppelganger 10.1.0 (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "darkdoppelganger:doppel_portal": "DIRECT",
+    "darkdoppelganger:summon_doppel_minion": "SUMMON"
+  }
+}

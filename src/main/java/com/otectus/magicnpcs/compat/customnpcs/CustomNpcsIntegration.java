@@ -115,6 +115,10 @@ public final class CustomNpcsIntegration {
         if (!probed || busRegistered) {
             return;
         }
+        CustomNpcsCompat.onServerActivating();
+        if (IronsCompat.isLoaded()) {
+            CustomNpcsActivityState.setCancelCastHook(CasterReconciler::cancelCastForDialog);
+        }
         apiBus = NpcAPI.Instance().events();
         bridge = new CustomNpcsEventBridge(apiBus, repairHook);
         apiBus.register(bridge);
@@ -143,6 +147,7 @@ public final class CustomNpcsIntegration {
         if (repairReset != null) {
             repairReset.run();
         }
+        CustomNpcsCompat.refreshStatus();
     }
 
     /**

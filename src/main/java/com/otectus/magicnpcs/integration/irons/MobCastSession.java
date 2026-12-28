@@ -3,6 +3,7 @@ package com.otectus.magicnpcs.integration.irons;
 import com.otectus.magicnpcs.MagicNpcs;
 import com.otectus.magicnpcs.api.event.MagicNpcCastEvent;
 import com.otectus.magicnpcs.config.MagicNpcsConfig;
+import com.otectus.magicnpcs.core.adapter.NpcAdapters;
 import com.otectus.magicnpcs.core.caster.ActionLease;
 import com.otectus.magicnpcs.core.caster.CastIntent;
 import com.otectus.magicnpcs.core.caster.CasterFacing;
@@ -10,18 +11,22 @@ import com.otectus.magicnpcs.core.caster.MagicNpcEvents;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
 import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import com.otectus.magicnpcs.core.caster.RecipientPolicy;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.runtime.ServerContext;
+import com.otectus.magicnpcs.core.util.LineOfFire;
 import io.redspace.ironsspellbooks.api.magic.MagicData;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.api.spells.CastSource;
 import io.redspace.ironsspellbooks.api.spells.CastType;
 import io.redspace.ironsspellbooks.api.spells.ICastDataSerializable;
 import io.redspace.ironsspellbooks.capabilities.magic.TargetEntityCastData;
+import io.redspace.ironsspellbooks.spells.TargetAreaCastData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.UUID;
 
@@ -34,6 +39,8 @@ public final class MobCastSession {
 
     private static final String SLOT = "mainhand";
     private static final int CONTINUOUS_CADENCE = 10;
+    /** Cadence for intermediate non-effect corridor checks during LONG/CONTINUOUS channels (release always checks). */
+    private static final int CHANNEL_CORRIDOR_CHECK_INTERVAL = 4;
 
     private final Mob caster;
     private final AbstractSpell spell;
@@ -52,9 +59,12 @@ public final class MobCastSession {
     private LivingEntity target;
     private State state = State.CHANNELLING;
     private int lastTickedAt = Integer.MIN_VALUE;
+    private int lastCorridorCheckedAt = Integer.MIN_VALUE;
     private boolean effectCommitted;
     private boolean effectEntered;
     private boolean cleanedUp;
+    private boolean sessionOpened;
+    private boolean finishHookFailed;
     private Runnable onTerminalCallback;
 
     public enum State { CHANNELLING, COMPLETE, CANCELLED }
@@ -160,7 +170,7 @@ public final class MobCastSession {
             return refuse(RefusalReason.INSUFFICIENT_MANA, spell, caster, null);
         }
 
-        Prepared prepared = prepare(caster, recipient, intent, spell, level);
+        Prepared prepared = prepare(caster, recipient, intent, spell, level, request.clearanceRadius());
         if (!prepared.passed()) {
             return refuse(prepared.refusal(), spell, caster, prepared.detail());
         }
@@ -184,7 +194,12 @@ public final class MobCastSession {
             session.lastTickedAt = caster.tickCount;
         }
         // Single transaction point: Iron's accepted the cast; deduct mana once & snapshot economy.
-        data.addMana(-spell.getManaCost(level));
+        session.sessionOpened = true;
+        CastTelemetry.recordSessionOpen();
+        int manaCost = SpellCompat.manaCost(spell, level);
+        if (manaCost < Integer.MAX_VALUE) {
+            data.addMana(-manaCost);
+        }
         IronsBridge.snapshotEconomy(caster);
         if (MagicNpcsConfig.debugLogging()) {
             MagicNpcs.LOGGER.info("[cast] {} began {} [{}] (lvl {}, {} for {}t): mana now {}",
@@ -195,6 +210,19 @@ public final class MobCastSession {
     }
 
     private static void diagnose(Mob caster, AbstractSpell spell, String stage, Throwable failure) {
+        ServerContext ctx = ServerContext.current();
+        CastTelemetry.recordSpellException(
+                caster != null && caster.level() != null ? ManagedCasterState.gameTime(caster) : 0L,
+                caster == null ? null : caster.getUUID(),
+                caster == null ? null : String.valueOf(EntityType.getKey(caster.getType())),
+                spell == null || spell.getSpellResource() == null ? null : spell.getSpellResource().toString(),
+                stage,
+                ctx == null ? 0 : ctx.leases().activeLeaseCount());
+        if (caster != null && spell != null && spell.getSpellResource() != null) {
+            ManagedCasterState.of(caster).recordSpellError(
+                    spell.getSpellResource(), ManagedCasterState.gameTime(caster));
+            CastTelemetry.recordSpellBackoff();
+        }
         MagicNpcs.LOGGER.error("[cast] {} threw during {} for {} (Iron's {}). This cast is abandoned; "
                         + "other casters are unaffected.",
                 spell.getSpellResource(), stage, EntityType.getKey(caster.getType()),
@@ -204,6 +232,10 @@ public final class MobCastSession {
     private void releaseWithoutCharging() {
         state = State.CANCELLED;
         cleanedUp = true;
+        if (sessionOpened) {
+            sessionOpened = false;
+            CastTelemetry.recordSessionClose();
+        }
         try {
             data.resetCastingState();
             if (ownsCastData && data.getAdditionalCastData() != null) {
@@ -232,12 +264,18 @@ public final class MobCastSession {
         return prepare(caster, target, intent, spell, level);
     }
 
-    /**
-     * Prepare cast data, run native {@code checkPreCastConditions}, and verify the actual bound
-     * native target identity (A06, A08, R04, R05).
-     */
+    /** Back-compat 5-arg prepare. */
     static Prepared prepare(Mob caster, LivingEntity recipient, CastIntent intent,
                             AbstractSpell spell, int level) {
+        return prepare(caster, recipient, intent, spell, level, 2.5D);
+    }
+
+    /**
+     * Prepare cast data, run native {@code checkPreCastConditions}, and verify the actual bound
+     * native target identity and area impact point (A06, A08, R04, R05).
+     */
+    static Prepared prepare(Mob caster, LivingEntity recipient, CastIntent intent,
+                            AbstractSpell spell, int level, double clearanceRadius) {
         boolean isSelfIntent = intent == CastIntent.SELF || intent == CastIntent.SELF_AREA;
         LivingEntity aimEntity = isSelfIntent ? null : recipient;
         boolean needsTarget = (!isSelfIntent) && (SpellCompat.requiresTargetEntity(spell)
@@ -250,7 +288,7 @@ public final class MobCastSession {
             return new Prepared(data, false, false, RefusalReason.ALREADY_CASTING,
                     data.isCasting() ? "already casting" : "foreign additional cast data present");
         }
-        if (needsTarget && aimEntity != null) {
+        if (!isSelfIntent && aimEntity != null) {
             CasterFacing.snap(caster, aimEntity);
         }
 
@@ -274,7 +312,7 @@ public final class MobCastSession {
         }
 
         // A06 / R05: inspect the actual additional-data object after any raycast!
-        String bindingError = verifyNativeTargetBinding(caster, aimEntity, intent, spell, data);
+        String bindingError = verifyNativeTargetBinding(caster, aimEntity, intent, spell, data, clearanceRadius);
         if (bindingError != null) {
             if (ownsData && data.getAdditionalCastData() != null) {
                 try { data.resetAdditionalCastData(); } catch (RuntimeException ignored) {}
@@ -286,11 +324,12 @@ public final class MobCastSession {
     }
 
     /**
-     * Verify Iron's post-pre-cast {@link TargetEntityCastData} matches the authorized recipient (§7 R04 & R05).
+     * Verify Iron's post-pre-cast {@link TargetEntityCastData} and {@link TargetAreaCastData} match
+     * the authorized recipient and clear protected allies/bystanders (§7 R04 & R05).
      */
     private static String verifyNativeTargetBinding(Mob caster, LivingEntity expectedRecipient,
                                                     CastIntent intent, AbstractSpell spell,
-                                                    MagicData data) {
+                                                    MagicData data, double clearanceRadius) {
         if (!(caster.level() instanceof ServerLevel sl)) {
             return null;
         }
@@ -318,10 +357,21 @@ public final class MobCastSession {
                             + actual.getName().getString() + ")";
                 }
             }
-        } else if (intent == CastIntent.ATTACK && additional instanceof TargetEntityCastData ted) {
-            LivingEntity actual = ted.getTarget(sl);
-            if (actual != null && expectedRecipient != null && actual != expectedRecipient) {
-                return "offensive target raycast bound wrong entity (" + actual.getName().getString() + ")";
+        } else if (intent == CastIntent.ATTACK) {
+            if (additional instanceof TargetEntityCastData ted) {
+                LivingEntity actual = ted.getTarget(sl);
+                if (actual != null && expectedRecipient != null && actual != expectedRecipient) {
+                    return "offensive target raycast bound wrong entity (" + actual.getName().getString() + ")";
+                }
+            } else if (additional instanceof TargetAreaCastData tad) {
+                Vec3 center = tad.getCenter();
+                if (center != null && MagicNpcsConfig.FRIENDLY_FIRE_CHECK.get()) {
+                    double safeRadius = Math.max(2.5D, clearanceRadius);
+                    if (!LineOfFire.isPointClearOfProtected(
+                            caster, expectedRecipient, center, safeRadius, NpcAdapters.resolve(caster))) {
+                        return "offensive target-area raycast bound protected ally/bystander inside blast radius";
+                    }
+                }
             }
         }
         return null;
@@ -376,7 +426,18 @@ public final class MobCastSession {
         }
 
         // Live safety revalidation before onServerCastTick (R04 step 5).
-        CancelReason preTickFail = revalidateLiveSafety();
+        // Fast invariants (alive, adapter, focus, target UUID, range, LOS, native binding) run EVERY tick;
+        // the heavier corridor AABB scan runs every 4 intermediate ticks and ALWAYS on release ticks.
+        int remainingBefore = data.getCastDurationRemaining();
+        boolean releaseTick = remainingBefore <= 1
+                || (castType == CastType.CONTINUOUS && remainingBefore % CONTINUOUS_CADENCE == 0);
+        boolean checkCorridor = releaseTick
+                || lastCorridorCheckedAt == Integer.MIN_VALUE
+                || (caster.tickCount - lastCorridorCheckedAt) >= CHANNEL_CORRIDOR_CHECK_INTERVAL;
+        if (checkCorridor) {
+            lastCorridorCheckedAt = caster.tickCount;
+        }
+        CancelReason preTickFail = revalidateLiveSafety(checkCorridor);
         if (preTickFail != null) {
             terminate(State.CANCELLED, preTickFail);
             return false;
@@ -418,14 +479,15 @@ public final class MobCastSession {
      * never re-rolls chance or demands already-spent mana/cooldown; blocks newly forbidden relations,
      * focus loss, clearance blockers, dimension shifts, or target identity changes.
      */
-    private CancelReason revalidateLiveSafety() {
+    private CancelReason revalidateLiveSafety(boolean checkCorridor) {
         if (boundRecipientUuid != null) {
             if (target == null || !boundRecipientUuid.equals(target.getUUID())) {
                 return CancelReason.TARGET_LOST; // never retarget a live channel to a new UUID!
             }
         }
         if (request != null) {
-            CastRequestValidator.Verdict live = CastRequestValidator.validate(request, leaseToken, true);
+            CastRequestValidator.Verdict live =
+                    CastRequestValidator.validate(request, leaseToken, true, checkCorridor);
             if (!live.ok()) {
                 return switch (live.problem()) {
                     case CASTER_UNAVAILABLE -> CancelReason.CASTER_UNAVAILABLE;
@@ -435,7 +497,8 @@ public final class MobCastSession {
                     default -> CancelReason.SAFETY_REVOKED;
                 };
             }
-            String bindErr = verifyNativeTargetBinding(caster, target, intent, spell, data);
+            String bindErr = verifyNativeTargetBinding(
+                    caster, target, intent, spell, data, request.clearanceRadius());
             if (bindErr != null) {
                 return CancelReason.SAFETY_REVOKED;
             }
@@ -448,7 +511,8 @@ public final class MobCastSession {
      * release, and recording {@code effectEntered} BEFORE invoking external code.
      */
     private boolean enterEffect() {
-        CancelReason preEffectFail = revalidateLiveSafety();
+        lastCorridorCheckedAt = caster.tickCount;
+        CancelReason preEffectFail = revalidateLiveSafety(true);
         if (preEffectFail != null) {
             terminate(State.CANCELLED, preEffectFail);
             return false;
@@ -460,6 +524,20 @@ public final class MobCastSession {
         try {
             spell.onCast(caster.level(), level, caster, CastSource.MOB, data);
             effectCommitted = true;
+            if (CastTelemetry.isTraceEnabled()) {
+                ServerContext ctx = ServerContext.current();
+                CastTelemetry.recordChannelPulse(
+                        ManagedCasterState.gameTime(caster),
+                        caster.getUUID(),
+                        String.valueOf(EntityType.getKey(caster.getType())),
+                        String.valueOf(spell.getSpellResource()),
+                        intent.name(),
+                        target == null ? null : String.valueOf(EntityType.getKey(target.getType())),
+                        eventSource.name(),
+                        ctx == null ? 0 : ctx.leases().activeLeaseCount());
+            } else {
+                CastTelemetry.recordChannelPulse(0L, null, null, null, null, null, null, 0);
+            }
             return true;
         } catch (RuntimeException | LinkageError failure) {
             diagnose(caster, spell, "onCast", failure);
@@ -475,10 +553,34 @@ public final class MobCastSession {
         state = terminal;
         finish(terminal == State.CANCELLED);
         LivingEntity eventTarget = (intent == CastIntent.SELF || intent == CastIntent.SELF_AREA) ? null : target;
+        ServerContext ctx = ServerContext.current();
+        int activeLeases = ctx == null ? 0 : ctx.leases().activeLeaseCount();
         if (terminal == State.COMPLETE) {
+            if (!finishHookFailed && spell.getSpellResource() != null) {
+                ManagedCasterState.of(caster).clearSpellError(spell.getSpellResource());
+            }
+            if (CastTelemetry.isTraceEnabled()) {
+                CastTelemetry.recordComplete(ManagedCasterState.gameTime(caster), caster.getUUID(),
+                        String.valueOf(EntityType.getKey(caster.getType())),
+                        String.valueOf(spell.getSpellResource()), intent.name(),
+                        eventTarget == null ? null : String.valueOf(EntityType.getKey(eventTarget.getType())),
+                        eventSource.name(), activeLeases);
+            } else {
+                CastTelemetry.recordComplete(0L, null, null, null, null, null, null, 0);
+            }
             MagicNpcEvents.postCompleted(caster, spell.getSpellResource(), level, eventTarget, eventSource);
             CastCoordinator.onSessionCompleted(this);
         } else {
+            String reasonCode = reason == null ? CancelReason.GOAL_STOPPED.name() : reason.name();
+            if (CastTelemetry.isTraceEnabled()) {
+                CastTelemetry.recordCancel(ManagedCasterState.gameTime(caster), caster.getUUID(),
+                        String.valueOf(EntityType.getKey(caster.getType())),
+                        String.valueOf(spell.getSpellResource()), intent.name(),
+                        eventTarget == null ? null : String.valueOf(EntityType.getKey(eventTarget.getType())),
+                        eventSource.name(), reasonCode, activeLeases);
+            } else {
+                CastTelemetry.recordCancel(0L, null, null, null, null, null, null, reasonCode, 0);
+            }
             MagicNpcEvents.postCancelled(caster, spell.getSpellResource(), level, eventTarget, eventSource,
                     reason == null ? CancelReason.GOAL_STOPPED.description() : reason.description());
             CastCoordinator.onSessionCancelled(this);
@@ -510,9 +612,14 @@ public final class MobCastSession {
             return;
         }
         cleanedUp = true;
+        if (sessionOpened) {
+            sessionOpened = false;
+            CastTelemetry.recordSessionClose();
+        }
         try {
             spell.onServerCastComplete(caster.level(), level, caster, data, cancelled);
         } catch (RuntimeException | LinkageError failure) {
+            finishHookFailed = true;
             diagnose(caster, spell, "onServerCastComplete", failure);
         } finally {
             try {
@@ -523,6 +630,7 @@ public final class MobCastSession {
                     data.resetAdditionalCastData();
                 }
             } catch (RuntimeException | LinkageError failure) {
+                finishHookFailed = true;
                 diagnose(caster, spell, "resetCastingState", failure);
             }
             ManagedCasterState.of(caster).setChannelling(false);

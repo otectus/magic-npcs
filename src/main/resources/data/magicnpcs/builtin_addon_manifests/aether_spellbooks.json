@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "verified_against": "aether_spellbooks 1.20.1-1.2.3 (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "aether_spellbooks:aechor_flower": "DIRECT",
+    "aether_spellbooks:aercloud_step": "DIRECT",
+    "aether_spellbooks:aerwhale_song": "DIRECT",
+    "aether_spellbooks:aether_whirlwind": "DIRECT",
+    "aether_spellbooks:cloud_sentinels": "PLAYER_ONLY",
+    "aether_spellbooks:frostbound_crystal": "DIRECT",
+    "aether_spellbooks:gravitite_surge": "DIRECT",
+    "aether_spellbooks:icestone_meteor": "DIRECT",
+    "aether_spellbooks:radiant_javelin": "DIRECT",
+    "aether_spellbooks:solar_flare": "DIRECT",
+    "aether_spellbooks:stonebreaker_shard": "DIRECT",
+    "aether_spellbooks:summon_fire_minion": "SUMMON",
+    "aether_spellbooks:summon_moa": "SUMMON",
+    "aether_spellbooks:thunder_crystal": "DIRECT",
+    "aether_spellbooks:thunderhead": "DIRECT",
+    "aether_spellbooks:valkyrie_lunge": "DIRECT",
+    "aether_spellbooks:zephyr_blast": "DIRECT"
+  }
+}

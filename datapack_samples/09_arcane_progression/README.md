@@ -38,7 +38,7 @@ advancements, a loot table, and recipe overrides.
   `magicnpcs:school_tome` and runs `anoint_holy` as its reward.
 - **A custom loot table.** `mage_cache.json` weights `magicnpcs:school_tome` against
   `minecraft:book` in one pool, with lapis/amethyst in a second — an ordinary loot table that just
-  happens to reference the mod's one item.
+  happens to reference the mod's School Tome item.
 - **Overriding both shipped School Tome recipes.** This pack ships files at the exact resource
   locations the mod uses for its two default recipes (`magicnpcs:school_tome`,
   `magicnpcs:school_tome_irons`), so a datapack replaces them outright. `school_tome_irons.json`

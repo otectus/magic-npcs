@@ -131,15 +131,19 @@ public final class SchoolSpellPool {
             if (c.role() == LoadoutEntry.Role.SUPPORT && recipient == null) {
                 continue; // never turn a rejected support spell into an attack (§7 R05)
             }
+            com.otectus.magicnpcs.core.spell.SpellCapability cap = SpellManifest.capabilityOf(c.canonicalId());
+            boolean forwardGroundAoe = cap == com.otectus.magicnpcs.core.spell.SpellCapability.GROUND_AOE_FORWARD;
             double minRange = (recipient == CastIntent.ALLY) ? 2.0D : 0.0D;
             double range = switch (recipient == null ? CastIntent.ATTACK : recipient) {
-                case ATTACK -> maxRange;
+                case ATTACK -> forwardGroundAoe ? Math.min(5.0D, maxRange) : maxRange;
                 case ALLY -> Math.min(8.0D, maxRange);
                 default -> 0.0D;
             };
+            double safetyRadius = forwardGroundAoe ? 4.0D
+                    : (cap == com.otectus.magicnpcs.core.spell.SpellCapability.TARGET_AREA ? 2.5D : 1.5D);
             Double allyRadius = (recipient == CastIntent.ALLY) ? 8.0D : null;
             Double allyThreshold = (recipient == CastIntent.ALLY) ? 0.5D : null;
-            spells.add(new LoadoutEntry(c.canonicalId(), c.level(), c.weight(), minRange, range, 1.5,
+            spells.add(new LoadoutEntry(c.canonicalId(), c.level(), c.weight(), minRange, range, safetyRadius,
                     c.role(), null, null, null, null, null, null, null, false, List.of(),
                     LoadoutEntry.HandRequirement.EITHER, recipient, allyThreshold, allyRadius,
                     LoadoutEntry.ResidentTrigger.ORDINARY, null));
@@ -228,7 +232,7 @@ public final class SchoolSpellPool {
         List<String> allowedCastTypes = MagicNpcsConfig.allowedCastTypes();
 
         List<StableSampler.Candidate> candidates = new ArrayList<>();
-        for (AbstractSpell spell : SpellRegistry.getSpellsForSchool(school)) {
+        for (AbstractSpell spell : spellsForSchool(school)) {
             ResourceLocation id = spell.getSpellResource();
             String spellId = id == null ? spell.getSpellName() : id.toString();
             if (!spell.isEnabled()) {
@@ -339,6 +343,52 @@ public final class SchoolSpellPool {
             }
         }
         return false;
+    }
+
+    /**
+     * Query Iron's spells for {@code school} without poisoning {@code SpellRegistry.SCHOOLS_TO_SPELLS}
+     * if called before {@code SpellConfigManager} has loaded per-spell config holders.
+     */
+    private static List<AbstractSpell> spellsForSchool(SchoolType school) {
+        if (school == null) {
+            return List.of();
+        }
+        if (isSpellConfigInitialized()) {
+            return SpellRegistry.getSpellsForSchool(school);
+        }
+        ResourceLocation schoolId = school.getId();
+        if (schoolId == null) {
+            return List.of();
+        }
+        List<AbstractSpell> fallback = new ArrayList<>();
+        for (AbstractSpell spell : SpellRegistry.REGISTRY.get()) {
+            if (spell == null || spell == SpellRegistry.none()) {
+                continue;
+            }
+            var def = spell.getDefaultConfig();
+            if (def != null && schoolId.equals(def.schoolResource)) {
+                fallback.add(spell);
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean isSpellConfigInitialized() {
+        SchoolType seen = null;
+        int count = 0;
+        for (AbstractSpell spell : SpellRegistry.REGISTRY.get()) {
+            if (spell == null || spell == SpellRegistry.none()) {
+                continue;
+            }
+            count++;
+            SchoolType st = spell.getSchoolType();
+            if (seen == null) {
+                seen = st;
+            } else if (st != seen) {
+                return true;
+            }
+        }
+        return count <= 1;
     }
 
     private static void drop(List<SchoolPoolReport.Drop> drops, String spellId, String reason) {

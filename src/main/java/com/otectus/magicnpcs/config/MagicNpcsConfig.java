@@ -61,6 +61,7 @@ public final class MagicNpcsConfig {
     public static final ForgeConfigSpec.IntValue DECISION_INTERVAL_TICKS;
     public static final ForgeConfigSpec.DoubleValue CAST_CHANCE;
     public static final ForgeConfigSpec.IntValue MIN_COOLDOWN_TICKS;
+    public static final ForgeConfigSpec.IntValue GLOBAL_CAST_COOLDOWN_TICKS;
     public static final ForgeConfigSpec.DoubleValue SUPPORT_HEALTH_THRESHOLD;
     public static final ForgeConfigSpec.BooleanValue SUPPORT_OUT_OF_COMBAT;
     public static final ForgeConfigSpec.IntValue SUPPORT_OUT_OF_COMBAT_INTERVAL_TICKS;
@@ -231,6 +232,15 @@ public final class MagicNpcsConfig {
     public static final ForgeConfigSpec.IntValue PERFORMANCE_DISCOVER_PER_TICK;
     public static final ForgeConfigSpec.IntValue PERFORMANCE_AID_SCANS_PER_TICK;
 
+    // --- 1.0.0 MCA: Kingdoms settlement mage commissioning (server) ---
+    public static final ForgeConfigSpec.BooleanValue KINGDOMS_MAGE_COMMISSIONING_ENABLED;
+    public static final ForgeConfigSpec.ConfigValue<String> KINGDOMS_REQUIRED_AUTHORITY;
+    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> KINGDOMS_ALLOWED_ROLES;
+    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> KINGDOMS_ALLOWED_MAGE_SCHOOLS;
+    public static final ForgeConfigSpec.ConfigValue<String> KINGDOMS_COST_ITEM;
+    public static final ForgeConfigSpec.IntValue KINGDOMS_COST_COUNT;
+    public static final ForgeConfigSpec.IntValue KINGDOMS_MIN_RECRUIT_RANK;
+
     // --- 0.9.2 Common MCA scoping & companion integration toggles ---
     public static final ForgeConfigSpec.BooleanValue MCA_ALLOW_UNSCOPED_LOADOUTS;
     public static final ForgeConfigSpec.BooleanValue INTEGRATION_CONVERSATIONS;
@@ -381,6 +391,13 @@ public final class MagicNpcsConfig {
                 .comment("Hard floor (ticks) applied to every spell cooldown, including explicit per-spell overrides.")
                 .translation(TKEY + "minCooldownTicks")
                 .defineInRange("minCooldownTicks", 20, 0, 1200);
+        GLOBAL_CAST_COOLDOWN_TICKS = b
+                .comment("Optional shared per-caster recovery floor (ticks) applied after ANY accepted cast before the",
+                        "same NPC may cast a different spell (20 ticks = 1s). 0 = disabled (default, preserves normal",
+                        "multi-spell rotation). Raise this (or set per-loadout \"global_cast_cooldown\") when large",
+                        "high-mana spell pools cycle through many distinct spells faster than desired.")
+                .translation(TKEY + "globalCastCooldownTicks")
+                .defineInRange("globalCastCooldownTicks", 0, 0, 1200);
         SUPPORT_HEALTH_THRESHOLD = b
                 .comment("An NPC self-casts SUPPORT spells when its health fraction drops below this (0..1).")
                 .translation(TKEY + "supportHealthThreshold")
@@ -726,25 +743,20 @@ public final class MagicNpcsConfig {
                 .translation(TKEY + "schools.includeSupportSpells")
                 .define("includeSupportSpells", true);
         SCHOOLS_SUPPORT_IDS = b
-                .comment("Spell ids classified as SUPPORT (self-cast when hurt). Others in a school are ATTACK.",
-                        "Anything matching heal/cure/blessing/regen/haste/shield/ward/fortify is also support.",
-                        "The defensive self-buffs below matter most for schools with no healing spell at all:",
-                        "fire, ice, lightning, ender and nature match none of those keywords, so a caster that can",
-                        "only self-cast (a villager without selfDefense) would otherwise have nothing to use.")
+                .comment("Spell ids classified as SUPPORT (self/ally cast when hurt). Others in a school are ATTACK.",
+                        "Reviewed support recipient rules in RecipientPolicy take precedence; placement/movement",
+                        "hazards (shield, fang_ward, ice_block, frost_step) are excluded from passive support.")
                 .translation(TKEY + "schools.supportSpellIds")
                 .defineListAllowEmpty("supportSpellIds", () -> List.of(
                         // Healing / restorative
                         "irons_spellbooks:heal", "irons_spellbooks:greater_heal",
                         "irons_spellbooks:blessing_of_life", "irons_spellbooks:healing_circle",
                         "irons_spellbooks:cloud_of_regeneration", "irons_spellbooks:cleanse",
-                        // Buffs
+                        // Buffs & defensive self-support
                         "irons_spellbooks:haste", "irons_spellbooks:angel_wing",
                         "irons_spellbooks:fortify", "irons_spellbooks:heartstop",
-                        // Defensive self-buffs, one per otherwise support-less school
                         "irons_spellbooks:oakskin", "irons_spellbooks:spider_aspect",
-                        "irons_spellbooks:evasion", "irons_spellbooks:invisibility",
-                        "irons_spellbooks:ice_block", "irons_spellbooks:frost_step",
-                        "irons_spellbooks:shield", "irons_spellbooks:fang_ward"),
+                        "irons_spellbooks:evasion", "irons_spellbooks:invisibility"),
                         MagicNpcsConfig::isResourceId);
         SCHOOLS_ALLOWED_CAST_TYPES = b
                 .comment("Iron's cast types a generated school pool may include: INSTANT, LONG, CONTINUOUS.",
@@ -997,6 +1009,41 @@ public final class MagicNpcsConfig {
                 .comment("Maximum new ally/neighbor aid scans started per server tick.")
                 .translation(TKEY + "performance.aidScansPerTick")
                 .defineInRange("aidScansPerTick", 16, 1, 128);
+        b.pop();
+
+        b.push("kingdoms");
+        b.comment("Optional MCA: Kingdoms settlement mage commissioning for guards and owned recruits (1.0.0).",
+                "Active only when MCA: Kingdoms is installed and integration.kingdoms = true in magicnpcs-common.toml.");
+        KINGDOMS_MAGE_COMMISSIONING_ENABLED = b
+                .comment("Allow settlement authorities to commission eligible guards and owned recruits into a magic school via /magicnpcs commission.")
+                .translation(TKEY + "kingdoms.mageCommissioningEnabled")
+                .define("mageCommissioningEnabled", true);
+        KINGDOMS_REQUIRED_AUTHORITY = b
+                .comment("Minimum MCA: Kingdoms settlement authority required: MILITARY_SITES, LOCAL, or REALM.")
+                .translation(TKEY + "kingdoms.requiredAuthority")
+                .define("requiredAuthority", "MILITARY_SITES", MagicNpcsConfig::isKingdomsAuthorityMode);
+        KINGDOMS_ALLOWED_ROLES = b
+                .comment("Optional list of MCA: Kingdoms actingRole names (e.g. 'MONARCH', 'LORD', 'MARSHAL', 'MAYOR').",
+                        "Empty allows any role that satisfies requiredAuthority.")
+                .translation(TKEY + "kingdoms.allowedRoles")
+                .defineListAllowEmpty("allowedRoles", () -> List.<String>of(), o -> o instanceof String s && !s.isBlank());
+        KINGDOMS_ALLOWED_MAGE_SCHOOLS = b
+                .comment("Optional list of school resource ids available for settlement mage commissioning.",
+                        "Empty inherits schools.allowedSchools.")
+                .translation(TKEY + "kingdoms.allowedMageSchools")
+                .defineListAllowEmpty("allowedMageSchools", () -> List.<String>of(), MagicNpcsConfig::isResourceId);
+        KINGDOMS_COST_ITEM = b
+                .comment("Item id consumed from the commissioning player's inventory (waived in Creative or when costCount = 0).")
+                .translation(TKEY + "kingdoms.costItem")
+                .define("costItem", "minecraft:emerald", MagicNpcsConfig::isResourceId);
+        KINGDOMS_COST_COUNT = b
+                .comment("Number of costItem units required per guard/recruit commissioned (0 = free).")
+                .translation(TKEY + "kingdoms.costCount")
+                .defineInRange("costCount", 8, 0, 64);
+        KINGDOMS_MIN_RECRUIT_RANK = b
+                .comment("Minimum Villager Recruit XP level required for settlement mage commissioning (0 = any rank).")
+                .translation(TKEY + "kingdoms.minRecruitRank")
+                .defineInRange("minRecruitRank", 0, 0, 100);
         b.pop();
 
         SPEC = b.build();
@@ -1631,6 +1678,14 @@ public final class MagicNpcsConfig {
         };
     }
 
+    private static boolean isKingdomsAuthorityMode(Object o) {
+        if (!(o instanceof String s)) return false;
+        return switch (s.toUpperCase(Locale.ROOT)) {
+            case "MILITARY_SITES", "LOCAL", "REALM" -> true;
+            default -> false;
+        };
+    }
+
     /** Validates a "key=value[,value]" mapping where key and each value are resource ids. */
     private static boolean isPairMapping(Object o) {
         if (!(o instanceof String s)) return false;
@@ -1644,6 +1699,46 @@ public final class MagicNpcsConfig {
     }
 
     // --- Parsed accessors (called from the Iron's-side school code) ---
+
+    public static int globalCastCooldownTicks() {
+        return SPEC.isLoaded() ? Math.max(0, GLOBAL_CAST_COOLDOWN_TICKS.get()) : 0;
+    }
+
+    public static boolean kingdomsMageCommissioningEnabled() {
+        return !SPEC.isLoaded() || KINGDOMS_MAGE_COMMISSIONING_ENABLED.get();
+    }
+
+    public static String kingdomsRequiredAuthority() {
+        return SPEC.isLoaded() ? KINGDOMS_REQUIRED_AUTHORITY.get() : "MILITARY_SITES";
+    }
+
+    public static List<String> kingdomsAllowedRoles() {
+        if (!SPEC.isLoaded()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String r : KINGDOMS_ALLOWED_ROLES.get()) {
+            if (r != null && !r.isBlank()) out.add(r.trim().toUpperCase(Locale.ROOT));
+        }
+        return out;
+    }
+
+    public static List<ResourceLocation> kingdomsAllowedMageSchools() {
+        if (!SPEC.isLoaded()) return allowedSchoolIds();
+        List<ResourceLocation> configured = toIds(KINGDOMS_ALLOWED_MAGE_SCHOOLS.get());
+        return configured.isEmpty() ? allowedSchoolIds() : configured;
+    }
+
+    public static ResourceLocation kingdomsCostItem() {
+        ResourceLocation parsed = SPEC.isLoaded() ? ResourceLocation.tryParse(KINGDOMS_COST_ITEM.get()) : null;
+        return parsed != null ? parsed : new ResourceLocation("minecraft", "emerald");
+    }
+
+    public static int kingdomsCostCount() {
+        return SPEC.isLoaded() ? Math.max(0, KINGDOMS_COST_COUNT.get()) : 8;
+    }
+
+    public static int kingdomsMinRecruitRank() {
+        return SPEC.isLoaded() ? Math.max(0, KINGDOMS_MIN_RECRUIT_RANK.get()) : 0;
+    }
 
     public static List<ResourceLocation> allowedSchoolIds() {
         return toIds(SCHOOLS_ALLOWED.get());

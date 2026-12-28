@@ -49,6 +49,12 @@ minecraft {
                 property 'forge.enabledGameTestNamespaces', 'magicnpcsaudit'
                 property 'magicnpcs.audit.namespaces', project.property('spellAudit').toString()
                 property 'magicnpcs.audit.mode', (project.findProperty('spellAuditMode') ?: 'both').toString()
+                if (project.hasProperty('spellAuditDraftDir')) {
+                    property 'magicnpcs.audit.draftDir', project.property('spellAuditDraftDir').toString()
+                }
+                if (project.hasProperty('spellAuditTrust')) {
+                    property 'magicnpcs.audit.trustAudited', project.property('spellAuditTrust').toString()
+                }
             } else {
                 property 'forge.enabledGameTestNamespaces', 'magicnpcs'
             }
@@ -326,6 +332,7 @@ jar {
                 "MagicNPCs-Irons-Manifest-Reference": project.findProperty('irons_spellbooks_manifest') ?: 'unknown'
         ])
     }
+    finalizedBy 'reobfJar'
 }
 
 /**
@@ -706,8 +713,8 @@ def positiveProfileTable() {
             'addons-report'   : ['irons_spellbooks', 'iss_elden_ring', 'aether_spellbooks', 'dnmmod',
                                  'eclipse_arcana', 'gtbcs_geomancy_plus', 'somakespells',
                                  'iss_magicfromtheeast', 'twilightforest'],
-            // The modded-mob caster matrix (-PextraRuntime=mobs).
-            'mobs'            : ['irons_spellbooks', 'twilightforest', 'odyssey', 'mowziesmobs',
+            // Dedicated-server-safe modded-mob matrix (odyssey 1.3.0 references LocalPlayer in ModItems on server).
+            'mobs'            : ['irons_spellbooks', 'twilightforest', 'mowziesmobs',
                                  'cataclysm', 'occultism', 'smartbrainlib'],
             // LUMINOUS: BEASTS (-PluminousRuntime).
             'luminous'        : ['irons_spellbooks', 'luminous_beasts'],
@@ -847,6 +854,9 @@ tasks.register('checkPositiveGameTestPreflight') {
                     "libs/magicnpcs_test_absent-0.0.0.jar, which does not exist"
         }
 
+        if (required.contains('customnpcs')) {
+            problems << "profile '${profile}' includes CustomNPCs, which crashes inside GameTestServer because GameTestServer.isDedicatedServer() is false and CustomNpcs.getLevelSaveDirectory touches client-only Minecraft.getInstance(). Run CustomNPCs verification on a dedicated server instead (runServer -PdevRuntime -PcustomNpcsRuntime)"
+        }
         if (required.contains('irons_spellbooks') && !project.hasProperty('devRuntime')) {
             problems << "profile '${profile}' requires Iron's at runtime, which only -PdevRuntime stages"
         }
@@ -945,6 +955,10 @@ tasks.register('verifyPositiveGameTests') {
         }
         if (report.getProperty('profile') != profile) {
             problems << "the report was written by profile '${report.getProperty('profile')}', not '${profile}'"
+        }
+        def missingRequiredMods = report.getProperty('missingRequiredMods') ?: ''
+        if (!missingRequiredMods.isEmpty()) {
+            problems << "required mod(s) for profile '${profile}' were not loaded at runtime: ${missingRequiredMods}"
         }
         def versionMismatches = report.getProperty('versionMismatches') ?: ''
         if (!versionMismatches.isEmpty()) {

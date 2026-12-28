@@ -133,6 +133,21 @@ public final class SpellCompat {
     }
 
     /**
+     * Exception-safe mana cost query; returns {@link Integer#MAX_VALUE} if a third-party add-on spell
+     * throws so tick/validation callers treat the broken spell as unaffordable without crashing.
+     */
+    public static int manaCost(AbstractSpell spell, int level) {
+        if (spell == null) {
+            return Integer.MAX_VALUE;
+        }
+        try {
+            return Math.max(0, spell.getManaCost(level));
+        } catch (RuntimeException | LinkageError ex) {
+            return Integer.MAX_VALUE;
+        }
+    }
+
+    /**
      * @return Iron's <em>effective</em> cast time (ticks) for {@code spell} at {@code level} on
      *         {@code caster}, or 0 for an instant cast.
      *
@@ -142,10 +157,17 @@ public final class SpellCompat {
      */
     public static int effectiveCastTime(AbstractSpell spell, int level,
                                         net.minecraft.world.entity.LivingEntity caster) {
-        if (spell.getCastType() == CastType.INSTANT || spell.getCastType() == CastType.NONE) {
+        if (spell == null) {
             return 0;
         }
-        return Math.max(0, spell.getEffectiveCastTime(level, caster));
+        try {
+            if (spell.getCastType() == CastType.INSTANT || spell.getCastType() == CastType.NONE) {
+                return 0;
+            }
+            return Math.max(0, spell.getEffectiveCastTime(level, caster));
+        } catch (RuntimeException | LinkageError ex) {
+            return 0;
+        }
     }
 
     /**
@@ -153,7 +175,14 @@ public final class SpellCompat {
      *         rather than resolving on the tick it starts.
      */
     public static boolean hasCastDuration(AbstractSpell spell) {
-        return spell.getCastType() == CastType.LONG || spell.getCastType() == CastType.CONTINUOUS;
+        if (spell == null) {
+            return false;
+        }
+        try {
+            return spell.getCastType() == CastType.LONG || spell.getCastType() == CastType.CONTINUOUS;
+        } catch (RuntimeException | LinkageError ex) {
+            return false;
+        }
     }
 
     /**

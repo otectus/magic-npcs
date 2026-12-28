@@ -95,4 +95,33 @@ class McaBindingProbeTest {
         }
         return Optional.empty();
     }
+
+    /**
+     * MN-AUD-013: if MCA's entity classes load cleanly but a later brain/config member fails to
+     * bind, {@link McaBinding} must quarantine mutations ({@code operational() == false}) while
+     * retaining {@code villagerClass} and {@code zombieClass} for fail-closed bystander safety.
+     */
+    @Test
+    void quarantinedBindingRetainsEntityClassesForFailClosedSafety() throws Exception {
+        Path jar = findCachedMca776Jar().orElse(null);
+        assertNotNull(jar, "Expected cached MCA jar in Gradle cache");
+        try (URLClassLoader real = new URLClassLoader(new URL[]{jar.toUri().toURL()},
+                McaBindingProbeTest.class.getClassLoader())) {
+            ClassLoader brokenConfigLoader = new ClassLoader(real) {
+                @Override
+                protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                    if (name.endsWith(".mca.Config")) {
+                        throw new ClassNotFoundException("simulated missing Config for quarantine test");
+                    }
+                    return super.loadClass(name, resolve);
+                }
+            };
+            McaBinding quarantined = McaBinding.probe(brokenConfigLoader, false);
+            assertFalse(quarantined.operational(), "missing mandatory member must mark binding non-operational");
+            assertNotNull(quarantined.villagerClass,
+                    "quarantined McaBinding must retain VillagerEntityMCA for fail-closed bystander safety");
+            assertNotNull(quarantined.zombieClass,
+                    "quarantined McaBinding must retain ZombieVillagerEntityMCA for fail-closed hostile exclusion");
+        }
+    }
 }

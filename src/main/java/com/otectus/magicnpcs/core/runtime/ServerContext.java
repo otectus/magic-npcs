@@ -184,6 +184,11 @@ public final class ServerContext {
         return catalogEpoch;
     }
 
+    /** True when {@code uuid} is currently tracked as a loaded mob in any active dimension. */
+    public boolean isMobLoaded(UUID uuid) {
+        return uuid != null && (dimensionByActor.containsKey(uuid) || ManagedCasterState.isManaged(uuid));
+    }
+
     public long bumpCatalogEpoch() {
         return ++catalogEpoch;
     }
@@ -420,10 +425,14 @@ public final class ServerContext {
             if (entries == null || entries.isEmpty()) {
                 continue;
             }
-            for (MobEntry e : entries.values()) {
+            List<MobEntry> entryList = new ArrayList<>(entries.values());
+            int entryTotal = entryList.size();
+            int entryStart = Math.floorMod(dimensionCursor + slot, entryTotal);
+            for (int j = 0; j < entryTotal; j++) {
                 if (due.size() >= maxCount) {
                     break;
                 }
+                MobEntry e = entryList.get((entryStart + j) % entryTotal);
                 if (e.slot100() != slot) {
                     continue;
                 }

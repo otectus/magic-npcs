@@ -21,6 +21,7 @@ import com.otectus.magicnpcs.core.adapter.NpcAdapters;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
 import com.otectus.magicnpcs.core.caster.NpcActivityMarkers;
 import com.otectus.magicnpcs.core.caster.ReconcileReason;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.persistence.FieldRecords;
 import com.otectus.magicnpcs.core.runtime.ServerContext;
@@ -157,9 +158,12 @@ public class MagicNpcs {
         if (event.getConfig().getSpec() == MagicNpcsConfig.SPEC) {
             MagicNpcsConfig.invalidateCaches();
             MagicNpcsConfig.warnOnLegacyKeys();
+            refreshAllBridgeStatuses();
         } else if (event.getConfig().getSpec() == MagicNpcsConfig.COMMON_SPEC) {
             MagicNpcsConfig.invalidateCaches();
             refreshAllBridgeStatuses();
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                    com.otectus.magicnpcs.client.compat.conversations.ConversationsClientBridge.refreshStatus());
         }
     }
 
@@ -176,9 +180,14 @@ public class MagicNpcs {
         if (event.getConfig().getSpec() == MagicNpcsConfig.COMMON_SPEC) {
             MagicNpcsConfig.invalidateCaches();
             refreshAllBridgeStatuses();
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                    com.otectus.magicnpcs.client.compat.conversations.ConversationsClientBridge.refreshStatus());
             net.minecraft.server.MinecraftServer srv = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
-            if (srv != null) {
+            if (srv != null && srv.isRunning() && !srv.isStopped()) {
                 srv.execute(() -> {
+                    if (!srv.isRunning() || srv.isStopped()) {
+                        return;
+                    }
                     TomeChannel.syncFeaturesToAll(srv);
                     TomeService.invalidateAllContextsOnReload();
                     if (IronsCompat.isLoaded()) {
@@ -195,9 +204,13 @@ public class MagicNpcs {
         // The parsed views of the list settings (trusted namespaces, capability overrides) are cached
         // per config load, so they have to be dropped here or a corrected override never takes effect.
         MagicNpcsConfig.invalidateCaches();
+        refreshAllBridgeStatuses();
         net.minecraft.server.MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
-        if (server != null) {
+        if (server != null && server.isRunning() && !server.isStopped()) {
             server.execute(() -> {
+                if (!server.isRunning() || server.isStopped()) {
+                    return;
+                }
                 TomeChannel.syncFeaturesToAll(server);
                 TomeService.invalidateAllContextsOnReload();
                 if (IronsCompat.isLoaded()) {
@@ -214,6 +227,13 @@ public class MagicNpcs {
         CrimeBridge.refreshStatus();
         KingdomsBridge.refreshStatus();
         ActivitiesBridge.refreshStatus();
+        if (RecruitsCompat.isLoaded()) {
+            RecruitsIntegration.refreshStatus();
+        }
+        if (EasyNpcCompat.isLoaded()) {
+            EasyNpcIntegration.refreshStatus();
+        }
+        CustomNpcsCompat.refreshStatus();
     }
 
     private void loadComplete(final FMLLoadCompleteEvent event) {
@@ -266,7 +286,8 @@ public class MagicNpcs {
             LOGGER.info("Magic NPCs active/detected bridges: {}", bridges);
         }
         LOGGER.info("Config: <world>/serverconfig/magicnpcs-server.toml (per world) and "
-                + "config/magicnpcs-common.toml (all worlds). Run /magicnpcs config in game.");
+                + "config/magicnpcs-common.toml (all worlds). Run {} in game.",
+                IronsCompat.isLoaded() ? "/magicnpcs config" : "/magicnpcs training stats");
     }
 
     private static String dependencyVersion(String modId) {
@@ -367,7 +388,13 @@ public class MagicNpcs {
                 if (ar != null) {
                     ar.clearChangeLock();
                     ar.setConfirmedDeadAt(ManagedCasterState.gameTime(mob));
+                    FieldRecords.EconomyRecord econ = records.peekEconomy(mob.getUUID());
+                    if (econ != null) {
+                        econ.clearLatchedPhases();
+                    }
                     records.markModified();
+                } else {
+                    records.removeEconomy(mob.getUUID());
                 }
             }
         }
@@ -391,6 +418,7 @@ public class MagicNpcs {
         }
         long now = ctx.overworldGameTime();
         if (event.phase == TickEvent.Phase.START) {
+            CastTelemetry.onServerTickStart();
             // §12 Scheduling: expire abandoned reservations at tick start.
             ctx.leases().expireStale(now);
             return;
@@ -405,9 +433,10 @@ public class MagicNpcs {
         if (now > 0L && now % FieldRecords.COMPACT_INTERVAL_TICKS == 0L) {
             FieldRecords records = FieldRecords.get(ctx.server());
             if (records != null) {
-                records.compactBatch(now);
+                records.compactBatch(now, ctx::isMobLoaded);
             }
         }
+        CastTelemetry.onServerTickEnd();
     }
 
     @SubscribeEvent
@@ -433,6 +462,7 @@ public class MagicNpcs {
         TomeService.clearAll();
         RecipientEligibility.clearCaches();
         ServerContext.detach(event.getServer());
+        CastTelemetry.reset();
         com.otectus.magicnpcs.core.caster.MagicNpcEvents.clear();
         if (EasyNpcCompat.isLoaded()) {
             EasyNpcIntegration.shutdown();

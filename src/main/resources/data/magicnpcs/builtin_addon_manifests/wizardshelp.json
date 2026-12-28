@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "verified_against": "wizardshelp 1.2.2 (RESOLVE+CAST audited on Iron's 3.16.4)",
+  "spells": {
+    "wizardshelp:summon_apothecarist": "SUMMON",
+    "wizardshelp:summon_archevoker": "SUMMON",
+    "wizardshelp:summon_cryomancer": "SUMMON",
+    "wizardshelp:summon_cultist": "SUMMON",
+    "wizardshelp:summon_ice_spider": "SUMMON",
+    "wizardshelp:summon_keeper": "SUMMON",
+    "wizardshelp:summon_necromancer": "SUMMON",
+    "wizardshelp:summon_priest": "SUMMON",
+    "wizardshelp:summon_pyromancer": "SUMMON"
+  }
+}

@@ -259,10 +259,15 @@ _LANG_KEY = re.compile(r"^spell\.([a-z0-9_.\-]+?)\.([a-z0-9_]+)(\.name)?$")
 
 
 def read_mods_toml(zf):
-    """Return [(modId, version), ...] declared by a jar's META-INF/mods.toml."""
-    try:
-        raw = zf.read("META-INF/mods.toml")
-    except KeyError:
+    """Return [(modId, version), ...] declared by META-INF/mods.toml or neoforge.mods.toml."""
+    raw = None
+    for candidate in ("META-INF/mods.toml", "META-INF/neoforge.mods.toml"):
+        try:
+            raw = zf.read(candidate)
+            break
+        except KeyError:
+            continue
+    if raw is None:
         return []
     text = raw.decode("utf-8", "replace")
     out = []

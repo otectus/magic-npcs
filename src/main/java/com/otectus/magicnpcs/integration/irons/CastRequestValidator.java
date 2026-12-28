@@ -115,6 +115,16 @@ public final class CastRequestValidator {
      */
     public static Verdict validate(CastRequest request, ActionLease.Token heldLease,
                                    boolean releaseSubsetOnly) {
+        return validate(request, heldLease, releaseSubsetOnly, true);
+    }
+
+    /**
+     * As {@link #validate(CastRequest, ActionLease.Token, boolean)}, with explicit control over
+     * whether the corridor entity scan runs on intermediate non-release channel ticks (0.9.4 A3).
+     * Initial admission and every {@code onCast} effect release always pass {@code checkCorridor = true}.
+     */
+    public static Verdict validate(CastRequest request, ActionLease.Token heldLease,
+                                   boolean releaseSubsetOnly, boolean checkCorridor) {
         if (request == null) {
             return no(Problem.SPELL_UNKNOWN, "run /magicnpcs spells to list the ids this build accepts");
         }
@@ -188,7 +198,7 @@ public final class CastRequestValidator {
         }
 
         // Recipient, range, LOS, and corridor/area clearance (A06 / A07 / R05).
-        Verdict recipient = validateRecipientAndSafety(caster, request, adapter, releaseSubsetOnly);
+        Verdict recipient = validateRecipientAndSafety(caster, request, adapter, releaseSubsetOnly, checkCorridor);
         if (!recipient.ok()) {
             return recipient;
         }
@@ -197,16 +207,19 @@ public final class CastRequestValidator {
             return ok();
         }
 
-        // Canonical cooldown (both in-memory and durable FieldRecords) + saturation + guard recovery + mana.
+        // Canonical cooldown (both in-memory and durable FieldRecords) + shared recovery + error backoff + mana.
         long now = ManagedCasterState.gameTime(caster);
         ManagedCasterState state = ManagedCasterState.peek(caster);
         long rem = state != null ? state.cooldownRemaining(request.canonicalId(), now) : 0L;
+        long sharedRem = state != null ? state.sharedRecoveryRemaining(now) : 0L;
+        long errorBackoffRem = state != null ? state.spellErrorBackoffRemaining(request.canonicalId(), now) : 0L;
         if (caster.level() instanceof ServerLevel sl) {
             FieldRecords records = FieldRecords.get(sl);
             if (records != null) {
                 FieldRecords.EconomyRecord econ = records.peekEconomy(caster.getUUID());
                 if (econ != null) {
                     rem = Math.max(rem, econ.spellCooldownRemaining(request.canonicalId(), now));
+                    sharedRem = Math.max(sharedRem, econ.sharedRecoveryRemaining(now));
                     if (request.activeLessonActionKey() != null) {
                         rem = Math.max(rem, econ.actionCooldownRemaining(request.activeLessonActionKey(), now));
                     }
@@ -220,8 +233,16 @@ public final class CastRequestValidator {
                 }
             }
         }
+        if (errorBackoffRem > 0L) {
+            int strikes = state == null ? 1 : state.spellErrorCount(request.canonicalId());
+            return no(Problem.ON_COOLDOWN, "isolated after " + strikes + " spell error(s): "
+                    + errorBackoffRem + " ticks left");
+        }
         if (rem > 0L) {
             return no(Problem.ON_COOLDOWN, rem + " ticks left");
+        }
+        if (sharedRem > 0L) {
+            return no(Problem.ON_COOLDOWN, "shared recovery: " + sharedRem + " ticks left");
         }
         if (!IronsBridge.canAfford(caster, request.spell(), request.level())) {
             return no(Problem.INSUFFICIENT_MANA, null);
@@ -294,7 +315,8 @@ public final class CastRequestValidator {
     }
 
     private static Verdict validateRecipientAndSafety(Mob caster, CastRequest request,
-                                                      NpcAdapter adapter, boolean releaseSubsetOnly) {
+                                                      NpcAdapter adapter, boolean releaseSubsetOnly,
+                                                      boolean checkCorridor) {
         CastIntent intent = request.intent();
         LivingEntity target = request.recipient();
         RecipientPolicy.Rule policyRule = RecipientPolicy.ruleFor(request.canonicalId());
@@ -396,7 +418,7 @@ public final class CastRequestValidator {
                     yield no(Problem.TARGET_NOT_VISIBLE, null);
                 }
                 // Friendly-fire corridor / blast clearance at BOTH selection/acceptance AND release (A07 / R05).
-                boolean checkClearance = MagicNpcsConfig.FRIENDLY_FIRE_CHECK.get()
+                boolean checkClearance = checkCorridor && MagicNpcsConfig.FRIENDLY_FIRE_CHECK.get()
                         && (adapter.tracksAllies() || MagicNpcsConfig.PROTECT_BYSTANDERS.get()
                         || ActorPolicy.classify(caster) == ActorPolicy.SubjectClass.MCA_RESIDENT
                         || ActorPolicy.classify(caster) == ActorPolicy.SubjectClass.VANILLA_VILLAGER
@@ -405,7 +427,7 @@ public final class CastRequestValidator {
                     double safetyR = entry != null ? entry.safetyRadius()
                             : Math.max(CastRequest.DEFAULT_DETACHED_CLEARANCE, request.clearanceRadius());
                     LineOfFire.Geometry geom = SpellCompat.geometryOf(request.spell());
-                    LineOfFire.Scan scan = LineOfFire.scan(caster, target, safetyR, adapter);
+                    LineOfFire.Scan scan = LineOfFire.scanCached(caster, target, safetyR, adapter, geom);
                     if (!scan.clearAt(safetyR, geom)) {
                         yield no(Problem.LANE_BLOCKED, scan.overflowed()
                                 ? "safety clearance query exceeded 64-entity cap"

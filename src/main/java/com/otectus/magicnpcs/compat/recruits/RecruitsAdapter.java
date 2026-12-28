@@ -7,6 +7,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -133,9 +134,24 @@ public final class RecruitsAdapter implements NpcAdapter {
 
     @Override
     public boolean isAlly(Mob caster, LivingEntity other) {
+        if (other == null || other == caster) {
+            return false;
+        }
         AbstractRecruitEntity recruit = (AbstractRecruitEntity) caster;
         if (other == recruit.getOwner()) {
             return true; // the owning player
+        }
+        UUID ownerUuid = recruit.getOwnerUUID();
+        if (ownerUuid != null) {
+            if (ownerUuid.equals(other.getUUID())) {
+                return true;
+            }
+            if (other instanceof OwnableEntity ownable && ownerUuid.equals(ownable.getOwnerUUID())) {
+                return true; // owner's pets, horses, or other owned companions
+            }
+        }
+        if (other.isAlliedTo(recruit)) {
+            return true; // shared scoreboard / diplomatic team
         }
         // A fellow recruit the caster would not attack: protect it from collateral.
         return other instanceof AbstractRecruitEntity && !recruit.shouldAttack(other);

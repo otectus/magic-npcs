@@ -512,7 +512,7 @@ public final class InstructionService {
         if (c.expectedSettlementId != null) {
             HostPolicyHooks.KingdomsHook kh = HostPolicyHooks.kingdoms().orElse(null);
             if (kh != null) {
-                var check = kh.checkGuardEditAuthority(player, sl, pupil.blockPosition());
+                var check = kh.checkGuardEditAuthority(player, sl, pupil);
                 if (check.blocked() || !c.expectedSettlementId.equals(check.settlementId())) {
                     return "message.magicnpcs.teacher.authority";
                 }

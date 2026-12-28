@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -168,5 +170,49 @@ class ManagedCasterStateTest {
 
         assertEquals(0L, state.cooldownRemaining(CANONICAL, 0L));
         assertEquals(800L, state.cooldownRemaining(other, 0L));
+    }
+
+    @Test
+    void spellErrorBackoffGrowsExponentiallyCapsAt600AndClearsOnSuccess() {
+        ManagedCasterState state = ManagedCasterState.forTest();
+        ResourceLocation bad = new ResourceLocation("addon", "broken_spell");
+        ResourceLocation good = new ResourceLocation("irons_spellbooks", "magic_missile");
+
+        assertEquals(40L, state.recordSpellError(bad, 100L));
+        assertEquals(40L, state.spellErrorBackoffRemaining(bad, 100L));
+        assertEquals(0L, state.spellErrorBackoffRemaining(good, 100L));
+
+        assertEquals(80L, state.recordSpellError(bad, 200L));
+        assertEquals(160L, state.recordSpellError(bad, 400L));
+        assertEquals(320L, state.recordSpellError(bad, 800L));
+        assertEquals(600L, state.recordSpellError(bad, 1600L));
+        assertEquals(600L, state.recordSpellError(bad, 3000L), "backoff must cap at 600 ticks");
+
+        state.clearSpellError(bad);
+        assertEquals(0L, state.spellErrorBackoffRemaining(bad, 3000L));
+        assertEquals(0, state.spellErrorCount(bad));
+    }
+
+    @Test
+    void sameTickLineOfFireCacheHitsOnlyWhenCoordinatesTickRadiusAndGeometryMatch() {
+        ManagedCasterState state = ManagedCasterState.forTest();
+        java.util.UUID target = java.util.UUID.randomUUID();
+        com.otectus.magicnpcs.core.util.LineOfFire.Scan scan =
+                com.otectus.magicnpcs.core.util.LineOfFire.CLEAR;
+
+        state.putCachedLineOfFire(50L, target, 1, 2, 3, 10, 2, 3, 2.0,
+                com.otectus.magicnpcs.core.util.LineOfFire.Geometry.CORRIDOR, scan);
+
+        assertSame(scan, state.getCachedLineOfFire(50L, target, 1, 2, 3, 10, 2, 3, 1.5,
+                com.otectus.magicnpcs.core.util.LineOfFire.Geometry.CORRIDOR));
+        assertSame(scan, state.getCachedLineOfFire(50L, target, 1, 2, 3, 10, 2, 3, 2.0,
+                com.otectus.magicnpcs.core.util.LineOfFire.Geometry.TARGET_BLAST),
+                "a wider corridor scan also covers local blast shapes");
+        assertNull(state.getCachedLineOfFire(51L, target, 1, 2, 3, 10, 2, 3, 1.5,
+                com.otectus.magicnpcs.core.util.LineOfFire.Geometry.CORRIDOR), "different tick must miss");
+        assertNull(state.getCachedLineOfFire(50L, target, 1.1, 2, 3, 10, 2, 3, 1.5,
+                com.otectus.magicnpcs.core.util.LineOfFire.Geometry.CORRIDOR), "moved caster must miss");
+        assertNull(state.getCachedLineOfFire(50L, target, 1, 2, 3, 10, 2, 3, 3.0,
+                com.otectus.magicnpcs.core.util.LineOfFire.Geometry.CORRIDOR), "wider radius must miss");
     }
 }

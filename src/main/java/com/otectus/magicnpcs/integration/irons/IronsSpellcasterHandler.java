@@ -12,6 +12,7 @@ import com.otectus.magicnpcs.core.assignment.PlanResult;
 import com.otectus.magicnpcs.core.caster.ManagedCasterState;
 import com.otectus.magicnpcs.core.caster.ReconcileReason;
 import com.otectus.magicnpcs.core.caster.ReconcileResult;
+import com.otectus.magicnpcs.core.diag.CastTelemetry;
 import com.otectus.magicnpcs.core.loadout.LoadoutManager;
 import com.otectus.magicnpcs.core.loadout.LoadoutResolution;
 import com.otectus.magicnpcs.core.loadout.SpellcasterLoadout;
@@ -39,8 +40,10 @@ import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
@@ -73,7 +76,13 @@ public class IronsSpellcasterHandler {
     }
 
     @SubscribeEvent
+    public void onServerAboutToStart(ServerAboutToStartEvent event) {
+        ensureIronsSpellConfigReady(event.getServer());
+    }
+
+    @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
+        ensureIronsSpellConfigReady(event.getServer());
         ManifestReconciler.runOnce();
     }
 
@@ -95,7 +104,29 @@ public class IronsSpellcasterHandler {
         if (event.getPlayer() != null) {
             return;
         }
+        ensureIronsSpellConfigReady(event.getPlayerList().getServer());
         queueAllLoadedMobs(event.getPlayerList().getServer(), ReconcileReason.DATAPACK_RELOAD);
+    }
+
+    /**
+     * Prime Iron's {@code SpellConfigManager} and flush {@code SpellRegistry}'s school-to-spells cache
+     * before spawn chunks load (and on {@code /reload}). Iron's builds {@code SpellConfigManager.config}
+     * lazily inside {@code OnDatapackSyncEvent}, which never fires at startup on dedicated servers (with
+     * zero players online) or {@code GameTestServer} — leaving {@code AbstractSpell#getSchoolType()} on
+     * its single global fallback school and poisoning {@code SpellRegistry.SCHOOLS_TO_SPELLS}.
+     */
+    public static void ensureIronsSpellConfigReady(MinecraftServer server) {
+        if (server == null || server.getPlayerList() == null) {
+            return;
+        }
+        try {
+            io.redspace.ironsspellbooks.api.config.SpellConfigManager.onDatapackSync(
+                    new OnDatapackSyncEvent(server.getPlayerList(), null));
+            io.redspace.ironsspellbooks.api.registry.SpellRegistry.onConfigReload();
+            ResolvedPlanFactory.invalidateCaches();
+        } catch (RuntimeException | LinkageError ex) {
+            MagicNpcs.LOGGER.warn("[magicnpcs] Could not prime Iron's SpellConfigManager: {}", ex.toString());
+        }
     }
 
     /**
@@ -267,12 +298,31 @@ public class IronsSpellcasterHandler {
         if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)) {
             return;
         }
+        cleanupActiveSessions(mob);
         // Snapshot live mana into durable FieldRecords before forgetting in-memory state (A10 / R08).
         ManagedCasterState state = ManagedCasterState.peek(mob);
         if (state != null) {
             IronsBridge.snapshotEconomy(mob);
         }
+        com.otectus.magicnpcs.core.diag.CastTelemetry.forgetCaster(mob.getUUID());
         ManagedCasterState.forget(mob);
+    }
+
+    @SubscribeEvent
+    public void onLivingDeath(LivingDeathEvent event) {
+        if (event.getEntity().level().isClientSide() || !(event.getEntity() instanceof Mob mob)) {
+            return;
+        }
+        cleanupActiveSessions(mob);
+        com.otectus.magicnpcs.core.diag.CastTelemetry.forgetCaster(mob.getUUID());
+    }
+
+    private static void cleanupActiveSessions(Mob mob) {
+        DetachedCastDriver.cancelFor(mob, MobCastSession.CancelReason.CASTER_UNAVAILABLE);
+        NpcSpellAttackGoal goal = findSpellGoal(mob);
+        if (goal != null) {
+            goal.cancelForUnloadOrDeath();
+        }
     }
 
     /**
@@ -323,9 +373,9 @@ public class IronsSpellcasterHandler {
             peeked.owned().resetForeignAttributeConflicts();
         }
 
-        // Commit school + tag, then reconcile. If reconcile fails, restore prior state silently!
-        SchoolData.set(mob, schoolId, true, source);
+        // Commit tag + school, then reconcile. If reconcile fails, restore prior state silently!
         mob.addTag(MANUAL_SCHOOL_TAG);
+        SchoolData.set(mob, schoolId, true, source);
         ReconcileResult result = CasterReconciler.reconcile(mob, ReconcileReason.MANUAL_SCHOOL);
         if (!result.casterInstalled()) {
             restorePriorSchoolData(mob, prevRaw, prevManual, hadTag);
@@ -358,8 +408,8 @@ public class IronsSpellcasterHandler {
             return;
         }
         captureSuspendedAutoBeforeManual(mob);
-        SchoolData.markNonCaster(mob, true, source);
         mob.addTag(MANUAL_SCHOOL_TAG);
+        SchoolData.markNonCaster(mob, true, source);
         CasterReconciler.removeSelfDefense(mob);
         CasterReconciler.reconcile(mob, ReconcileReason.MANUAL_SCHOOL);
         recordMcaIntentBackup(mob, "MANUAL_DISABLED", null, null);
@@ -461,22 +511,32 @@ public class IronsSpellcasterHandler {
                 || !MagicNpcsConfig.spellcastingEnabled()) {
             return;
         }
-        // Track horizontal stillness for clear_shot (velocity^2 <= 0.0025 for 4 consecutive ticks, §6 R07).
+        // Fast path: non-managed mobs have no Magic NPCs state or casting goal (0.9.4 A3).
         ManagedCasterState peeked = ManagedCasterState.peek(mob);
-        if (peeked != null) {
-            var delta = mob.getDeltaMovement();
-            peeked.updateStationary(delta.x * delta.x + delta.z * delta.z);
+        if (peeked == null) {
+            return;
         }
+        // Track horizontal stillness for clear_shot (velocity^2 <= 0.0025 for 4 consecutive ticks, §6 R07).
+        var delta = mob.getDeltaMovement();
+        peeked.updateStationary(delta.x * delta.x + delta.z * delta.z);
         if (mob.tickCount % MagicManager.MANA_REGEN_TICKS != 0) {
             return;
         }
-        NpcSpellAttackGoal goal = CasterReconciler.findSpellGoal(mob);
+        Goal cachedGoal = peeked.owned().ownedCastGoal();
+        NpcSpellAttackGoal goal;
+        if (cachedGoal instanceof NpcSpellAttackGoal ownedGoal) {
+            goal = ownedGoal;
+        } else {
+            CastTelemetry.recordLivingTickGoalScan();
+            goal = CasterReconciler.findSpellGoal(mob);
+        }
         if (goal == null) {
             return;
         }
         rescaleMaxMana(mob, goal.loadout().maxMana());
-        IronsBridge.tickRegen(mob);
-        IronsBridge.snapshotEconomy(mob);
+        if (IronsBridge.tickRegen(mob)) {
+            IronsBridge.snapshotEconomy(mob);
+        }
     }
 
     static ResourceLocation professionOf(Villager villager) {

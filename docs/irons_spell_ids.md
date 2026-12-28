@@ -3,10 +3,10 @@
 A reference of the spell registry IDs you can put in a loadout's `spell` field. Every ID below is
 fully namespaced as `irons_spellbooks:<id>`.
 
-> **This list covers all `111` spells verified against Iron's Spellbooks `1.20.1-3.16.4`.** Spells are
+> **This list covers all `111` verified core spells (`112` manifest rows including Iron's `none` placeholder) checked against Iron's Spellbooks `1.20.1-3.16.4` and `1.21.1-3.16.4`** (Magic NPCs 1.0.0 also ships built-in audited tables for **401** spells across 12 Iron's add-ons; see [Iron's add-ons](compat/irons-addons.md)). Spells are
 > added/renamed between Iron's versions, so the *authoritative* list is always the one in your running
 > game. Run **`/magicnpcs spells`** (or `/magicnpcs spells <text>` to filter) in-game for the live list,
-> including each spell's school, rarity, **default cooldown**, and cast type.
+> including each spell's provenance (`V O M T U`), capability, school, rarity, **default cooldown**, and cast type.
 >
 > As of 0.6.2 the green "mob-friendly" mark in that command means something stronger than it used to.
 > It was a heuristic — "this spell is INSTANT, so it should be fine". It is now the verdict from a

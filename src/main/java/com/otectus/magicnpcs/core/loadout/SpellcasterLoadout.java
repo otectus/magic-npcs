@@ -24,8 +24,38 @@ public record SpellcasterLoadout(
         Integer goalPriority,
         NativeAttackPolicy nativeAttack,
         Double casterChance,
-        boolean allowTraining
+        boolean allowTraining,
+        Integer globalCastCooldownTicks,
+        List<LoadoutPhase> phases
 ) {
+    public SpellcasterLoadout {
+        spells = spells == null ? List.of() : List.copyOf(spells);
+        phases = phases == null ? List.of() : List.copyOf(phases);
+    }
+
+    /** 0.9.4 17-arg shape (no declarative phases). */
+    public SpellcasterLoadout(ResourceLocation entityType, ResourceLocation profession,
+                              double maxMana, double manaRegen, List<LoadoutEntry> spells,
+                              LoadoutEquipment equipment, LoadoutConditions conditions,
+                              int poolWeight, ResourceLocation source, boolean replace, boolean enabled,
+                              LoadoutSourceTier tier, Integer goalPriority, NativeAttackPolicy nativeAttack,
+                              Double casterChance, boolean allowTraining, Integer globalCastCooldownTicks) {
+        this(entityType, profession, maxMana, manaRegen, spells, equipment, conditions, poolWeight,
+                source, replace, enabled, tier, goalPriority, nativeAttack, casterChance, allowTraining,
+                globalCastCooldownTicks, List.of());
+    }
+
+    /** 0.9.2 / 0.9.3 16-arg shape (defaults {@code globalCastCooldownTicks} to null = use server config). */
+    public SpellcasterLoadout(ResourceLocation entityType, ResourceLocation profession,
+                              double maxMana, double manaRegen, List<LoadoutEntry> spells,
+                              LoadoutEquipment equipment, LoadoutConditions conditions,
+                              int poolWeight, ResourceLocation source, boolean replace, boolean enabled,
+                              LoadoutSourceTier tier, Integer goalPriority, NativeAttackPolicy nativeAttack,
+                              Double casterChance, boolean allowTraining) {
+        this(entityType, profession, maxMana, manaRegen, spells, equipment, conditions, poolWeight,
+                source, replace, enabled, tier, goalPriority, nativeAttack, casterChance, allowTraining,
+                null, List.of());
+    }
     /** Convenience for a loadout that applies to a whole entity type (no profession scoping). */
     public SpellcasterLoadout(ResourceLocation entityType, double maxMana, double manaRegen, List<LoadoutEntry> spells) {
         this(entityType, null, maxMana, manaRegen, spells);
@@ -86,21 +116,35 @@ public record SpellcasterLoadout(
     public SpellcasterLoadout withSource(ResourceLocation src) {
         return new SpellcasterLoadout(entityType, profession, maxMana, manaRegen, spells, equipment,
                 conditions, poolWeight, src, replace, enabled, tier, goalPriority, nativeAttack,
-                casterChance, allowTraining);
+                casterChance, allowTraining, globalCastCooldownTicks, phases);
     }
 
     /** A copy of this loadout tagged with the source tier resolved from the {@code ResourceManager}. */
     public SpellcasterLoadout withTier(LoadoutSourceTier newTier) {
         return new SpellcasterLoadout(entityType, profession, maxMana, manaRegen, spells, equipment,
                 conditions, poolWeight, source, replace, enabled, newTier, goalPriority, nativeAttack,
-                casterChance, allowTraining);
+                casterChance, allowTraining, globalCastCooldownTicks, phases);
     }
 
     /** A copy with an explicit {@code allowTraining} flag. */
     public SpellcasterLoadout withAllowTraining(boolean allow) {
         return new SpellcasterLoadout(entityType, profession, maxMana, manaRegen, spells, equipment,
                 conditions, poolWeight, source, replace, enabled, tier, goalPriority, nativeAttack,
-                casterChance, allow);
+                casterChance, allow, globalCastCooldownTicks, phases);
+    }
+
+    /** A copy with an explicit {@code globalCastCooldownTicks} override. */
+    public SpellcasterLoadout withGlobalCastCooldown(Integer ticks) {
+        return new SpellcasterLoadout(entityType, profession, maxMana, manaRegen, spells, equipment,
+                conditions, poolWeight, source, replace, enabled, tier, goalPriority, nativeAttack,
+                casterChance, allowTraining, ticks, phases);
+    }
+
+    /** A copy with declarative encounter phases attached. */
+    public SpellcasterLoadout withPhases(List<LoadoutPhase> newPhases) {
+        return new SpellcasterLoadout(entityType, profession, maxMana, manaRegen, spells, equipment,
+                conditions, poolWeight, source, replace, enabled, tier, goalPriority, nativeAttack,
+                casterChance, allowTraining, globalCastCooldownTicks, newPhases);
     }
 
     /**
@@ -113,8 +157,8 @@ public record SpellcasterLoadout(
                 .append(maxMana).append('|').append(manaRegen).append('|')
                 .append(poolWeight).append('|').append(replace).append('|').append(enabled).append('|')
                 .append(goalPriority).append('|').append(nativeAttack).append('|').append(casterChance)
-                .append('|').append(allowTraining).append('|')
-                .append(equipment).append('|').append(conditions).append('|');
+                .append('|').append(allowTraining).append('|').append(globalCastCooldownTicks).append('|')
+                .append(equipment).append('|').append(conditions).append('|').append(phases).append('|');
         for (LoadoutEntry e : spells) {
             sb.append(e).append(';');
         }

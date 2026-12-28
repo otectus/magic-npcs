@@ -30,7 +30,8 @@ public final class LoadoutSchema {
             LoadoutJson.ENTITY_TYPE, LoadoutJson.PROFESSION, LoadoutJson.MAX_MANA, LoadoutJson.MANA_REGEN,
             LoadoutJson.SPELLS, LoadoutJson.EQUIPMENT, LoadoutJson.CONDITIONS, LoadoutJson.POOL_WEIGHT,
             LoadoutJson.REPLACE, LoadoutJson.ENABLED, LoadoutJson.GOAL_PRIORITY, LoadoutJson.NATIVE_ATTACK,
-            LoadoutJson.CASTER_CHANCE, LoadoutJson.ALLOW_TRAINING);
+            LoadoutJson.CASTER_CHANCE, LoadoutJson.ALLOW_TRAINING, LoadoutJson.GLOBAL_CAST_COOLDOWN,
+            LoadoutJson.PHASES);
 
     public static final Set<String> SPELL_KEYS = Set.of(
             LoadoutJson.SPELL, LoadoutJson.LEVEL, LoadoutJson.WEIGHT, LoadoutJson.MIN_RANGE,
@@ -38,7 +39,13 @@ public final class LoadoutSchema {
             LoadoutJson.COOLDOWN, LoadoutJson.COOLDOWN_MULTIPLIER, LoadoutJson.CAST_TIME,
             LoadoutJson.CAST_TIME_MULTIPLIER, LoadoutJson.WINDUP, LoadoutJson.CONDITION,
             LoadoutJson.REQUIRE_HELD_ITEM, LoadoutJson.REQUIRED_ITEMS, LoadoutJson.REQUIRED_HAND,
-            LoadoutJson.RECIPIENT, LoadoutJson.RECIPIENT_HEALTH_AT_MOST, LoadoutJson.ALLY_RADIUS);
+            LoadoutJson.RECIPIENT, LoadoutJson.RECIPIENT_HEALTH_AT_MOST, LoadoutJson.ALLY_RADIUS,
+            LoadoutJson.PHASE);
+
+    public static final Set<String> PHASE_KEYS = Set.of(
+            LoadoutJson.PHASE_ID, LoadoutJson.PHASE_PRIORITY, LoadoutJson.CONDITION,
+            LoadoutJson.PHASE_ONCE, LoadoutJson.PHASE_HYSTERESIS,
+            LoadoutJson.COOLDOWN_MULTIPLIER, LoadoutJson.GLOBAL_CAST_COOLDOWN);
 
     /** Spell keys valid inside {@code resident_roles/*.json} (adds {@code trigger} and {@code self_threshold}). */
     public static final Set<String> RESIDENT_SPELL_KEYS = Set.of(
@@ -63,9 +70,10 @@ public final class LoadoutSchema {
             LoadoutJson.TRAITS_ALL_OF, LoadoutJson.TRAITS_ANY_OF, LoadoutJson.TRAITS_NONE_OF);
 
     public static final Set<String> CONDITION_KEYS = Set.of(
-            LoadoutJson.CON_SELF_HP_BELOW, LoadoutJson.CON_TARGET_HP_BELOW, LoadoutJson.CON_ENEMIES_WITHIN,
-            LoadoutJson.CON_ENEMIES_RADIUS, LoadoutJson.CON_WHEN_RECENTLY_HURT,
-            LoadoutJson.CON_RECENT_DAMAGE_WINDOW);
+            LoadoutJson.CON_SELF_HP_BELOW, LoadoutJson.CON_SELF_HP_AT_OR_ABOVE,
+            LoadoutJson.CON_TARGET_HP_BELOW, LoadoutJson.CON_TARGET_HP_AT_OR_ABOVE,
+            LoadoutJson.CON_ENEMIES_WITHIN, LoadoutJson.CON_ENEMIES_RADIUS,
+            LoadoutJson.CON_WHEN_RECENTLY_HURT, LoadoutJson.CON_RECENT_DAMAGE_WINDOW);
 
     /**
      * Misspellings seen in the wild or named in the 0.6.1 audit, mapped to the key that was meant.
